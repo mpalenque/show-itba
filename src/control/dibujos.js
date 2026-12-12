@@ -25,7 +25,6 @@ export function colorCapa(capa) {
 }
 
 // Pares del esqueleto COCO (17 puntos).
-const PARES = [[0, 1], [0, 2], [1, 3], [2, 4], [5, 6], [5, 7], [7, 9], [6, 8], [8, 10], [5, 11], [6, 12], [11, 12], [11, 13], [13, 15], [12, 14], [14, 16]];
 
 function etiqueta(g, texto, x, y, { color = '#fff', fondo = 'rgba(0,0,0,0.72)', alinear = 'left', tam = 11, peso = 700 } = {}) {
   const W = g.canvas.clientWidth || 9999;
@@ -77,13 +76,16 @@ function textoCentrado(g, W, H, texto, sub = '') {
 // ── Cámara del escenario ─────────────────────────────────────────────────────────────────────────
 // d = { img, fresca, personas, cfg, estado, fijando: 'xIzq'|'xDer'|null, hoverX }
 export function dibujarCamara(g, W, H, d) {
-  const { img, fresca, personas = [], cfg, estado, fijando, hoverX } = d;
+  const { img, fresca, espejar, personas = [], cfg, estado, fijando, hoverX } = d;
   g.fillStyle = '#060709';
   g.fillRect(0, 0, W, H);
   if (img) {
+    g.save();
     g.globalAlpha = fresca ? 1 : 0.28;
+    // La cámara en vivo de la botonera viene sin espejar (las miniaturas de la salida ya vienen espejadas).
+    if (espejar) { g.translate(W, 0); g.scale(-1, 1); }
     try { g.drawImage(img, 0, 0, W, H); } catch { /* imagen rota: queda el fondo */ }
-    g.globalAlpha = 1;
+    g.restore();
   }
 
   const cam = cfg?.camara ?? {};
@@ -153,24 +155,15 @@ export function dibujarCamara(g, W, H, d) {
     g.strokeRect(x0, y0, w, hh);
     g.restore();
 
-    if (Array.isArray(p.kp) && p.kp.length >= 17) {
+    // Sólo la posición: un punto en el centro de la persona y su x (sin esqueleto).
+    {
+      const cxp = (c.x0 + c.x1) / 2 * W, cyp = (c.y0 + c.y1) / 2 * H;
       g.save();
-      g.strokeStyle = colorId(p.id, 0.9);
-      g.lineWidth = 2;
-      g.lineCap = 'round';
-      g.beginPath();
-      for (const [i, j] of PARES) {
-        const A = p.kp[i], B = p.kp[j];
-        if (!A || !B || num(A[2]) < 0.3 || num(B[2]) < 0.3) continue;
-        g.moveTo(num(A[0]) * W, num(A[1]) * H);
-        g.lineTo(num(B[0]) * W, num(B[1]) * H);
-      }
-      g.stroke();
-      g.fillStyle = '#fff';
-      for (const k of p.kp) {
-        if (!k || num(k[2]) < 0.3) continue;
-        g.beginPath(); g.arc(num(k[0]) * W, num(k[1]) * H, 2, 0, Math.PI * 2); g.fill();
-      }
+      g.strokeStyle = colorId(p.id, 0.55); g.lineWidth = 1; g.setLineDash([3, 4]);
+      g.beginPath(); g.moveTo(cxp, 0); g.lineTo(cxp, H); g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = col; g.strokeStyle = '#000'; g.lineWidth = 2;
+      g.beginPath(); g.arc(cxp, cyp, 6, 0, Math.PI * 2); g.fill(); g.stroke();
       g.restore();
     }
 
@@ -181,7 +174,7 @@ export function dibujarCamara(g, W, H, d) {
     etiqueta(g, texto, x0, ty, { color: p.enAire || p.caminante ? '#000' : '#fff', fondo: p.enAire || p.caminante ? col : 'rgba(0,0,0,0.75)' });
   }
 
-  if (!img || !fresca) textoCentrado(g, W, H, img ? 'LA IMAGEN DE LA CÁMARA NO SE ACTUALIZA' : 'SIN IMAGEN DE LA CÁMARA', 'la manda la salida (≤ 5 por segundo)');
+  if (!img || !fresca) textoCentrado(g, W, H, img ? 'LA IMAGEN DE LA CÁMARA NO SE ACTUALIZA' : 'SIN IMAGEN DE LA CÁMARA', 'la manda la salida');
 
   // Modo "fijar borde": la línea sigue al mouse y un cartel dice qué hacer.
   if (fijando) {
@@ -244,10 +237,17 @@ export function dibujarPistaCostura(g, W, H, d) {
   const base = estado?.base ?? 'negro';
   const nuevo = estado?.nuevo ?? null;
   const x = num(estado?.costura?.x, NaN);
-  const lx = nuevo && Number.isFinite(x) ? limitar(x) * W : 0;
+  // lado +1: lo nuevo a la izquierda de la línea; −1: a la derecha (la persona entró por ahí).
+  const lado = num(estado?.costura?.lado, 1) < 0 ? -1 : 1;
+  const lx = nuevo && Number.isFinite(x) ? limitar(x) * W : (lado > 0 ? 0 : W);
 
-  pintarCapa(g, base, lx, 0, W - lx, H);
-  if (nuevo && lx > 0) pintarCapa(g, nuevo, 0, 0, lx, H);
+  if (lado > 0) {
+    pintarCapa(g, base, lx, 0, W - lx, H);
+    if (nuevo && lx > 0) pintarCapa(g, nuevo, 0, 0, lx, H);
+  } else {
+    pintarCapa(g, base, 0, 0, lx, H);
+    if (nuevo && lx < W) pintarCapa(g, nuevo, lx, 0, W - lx, H);
+  }
 
   // Nombres de las capas (si entran).
   g.save();
@@ -255,20 +255,23 @@ export function dibujarPistaCostura(g, W, H, d) {
   g.textBaseline = 'top';
   g.shadowColor = 'rgba(0,0,0,0.9)'; g.shadowBlur = 4;
   const nb = (nombre?.(base) ?? base).toUpperCase();
-  if (W - lx > g.measureText(nb).width + 16) {
+  if ((lado > 0 ? W - lx : lx) > g.measureText(nb).width + 16) {
     g.fillStyle = base === 'horizontal' ? '#fff' : 'rgba(255,255,255,0.92)';
-    g.textAlign = 'right'; g.fillText(nb, W - 8, 7);
+    g.textAlign = lado > 0 ? 'right' : 'left'; g.fillText(nb, lado > 0 ? W - 8 : 8, 7);
   }
   if (nuevo) {
     const nn = (nombre?.(nuevo) ?? nuevo).toUpperCase();
-    if (lx > g.measureText(nn).width + 16) { g.fillStyle = '#fff'; g.textAlign = 'left'; g.fillText(nn, 8, 7); }
+    const lugar = lado > 0 ? lx : W - lx;
+    if (lugar > g.measureText(nn).width + 16) {
+      g.fillStyle = '#fff'; g.textAlign = lado > 0 ? 'left' : 'right'; g.fillText(nn, lado > 0 ? 8 : W - 8, 7);
+    }
   }
   g.restore();
 
   // Marca de "completar desde".
   const cd = num(cfg?.costura?.completarDesde, NaN);
   if (Number.isFinite(cd)) {
-    const mx = limitar(cd) * W;
+    const mx = limitar(lado > 0 ? cd : 1 - cd) * W;
     g.fillStyle = AMBAR;
     g.beginPath(); g.moveTo(mx - 5, H); g.lineTo(mx + 5, H); g.lineTo(mx, H - 7); g.closePath(); g.fill();
   }

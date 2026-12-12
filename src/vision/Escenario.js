@@ -33,7 +33,7 @@
 import { CONFIG_DEFECTO } from '../comun/config.js';
 import { crearModelo, Preproceso, decodificar, apariencia, infoGPU, mensaje } from './yolo.js';
 import { Tracker } from './Tracker.js';
-import { DetectorSalto, tobilloMasBajo, ladoDe } from './Saltos.js';
+import { DetectorSalto, tobilloMasBajo, troncoDe, ladoDe } from './Saltos.js';
 
 const REINTENTO_CAMARA = 3000;     // ms
 const REINTENTO_MODELO = 10000;    // ms
@@ -533,8 +533,15 @@ export class Escenario {
     for (const { pista, det, disputada } of vistas) {
       vistasSet.add(pista);
       if (!pista.salto) pista.salto = new DetectorSalto();
-      const borde = det.x0 < 0.003 || det.x1 > 0.997 || det.y1 > 0.995;
-      const ev = pista.salto.actualizar(t, { tobillo: tobilloMasBajo(det.kp), base: det.y1, alto: det.y1 - det.y0, borde, disputada: !!disputada }, s);
+      // Cortada abajo (los pies fuera de cuadro: una cámara cerca) → se mide con el tronco.
+      const costado = det.x0 < 0.003 || det.x1 > 0.997;
+      const sinPies = det.y1 > 0.995 && !Number.isFinite(tobilloMasBajo(det.kp));
+      const tronco = sinPies ? troncoDe(det.kp, lb.vw / lb.vh) : null;
+      const borde = costado || (sinPies && !tronco);
+      const ev = pista.salto.actualizar(t, {
+        tobillo: tobilloMasBajo(det.kp), base: det.y1, alto: det.y1 - det.y0, borde, disputada: !!disputada,
+        tronco: tronco?.y ?? NaN, escala: tronco?.escala ?? NaN,
+      }, s);
       if (ev && pista.confirmada) disparos.push([pista.id, ev]);
     }
     for (const p of this._tracker.pistas) if (!vistasSet.has(p)) p.salto?.perder(t);

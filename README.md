@@ -45,9 +45,9 @@ npm run show    # salida:   http://localhost:5190/
 |---|---|
 | **0 · Negro** | Todo a negro y silencio. Previa y botón de pánico. |
 | **1 · Horizontal** | Blanco y negro: una línea horizontal blanca que deriva sola (o la movés con el fader ALTURA). La altura de la línea abre y cierra el **filtro del grave**: abajo oscuro y profundo, arriba brillante. Sin personas. |
-| **2 · Persona 1** | Cuando la persona 1 entra por la izquierda y camina hacia la derecha, detrás de ella se **despliega un elemento**: a su izquierda el elemento nuevo, a su derecha lo anterior, separados por una **línea vertical orgánica** con desplazamiento. El filtro del grave se abre a medida que avanza. Cuando pasa casi todo el ancho (o sale de cuadro), la línea termina de cruzar sola. |
-| **3 · Persona 2** | Igual con la persona 2 y otro elemento. La línea sigue a quien **entra**, no a la persona 1 que ya está en escena. |
-| **4A · Saltos** | Si salta la persona de la **izquierda suena un bombo**; si salta la de la **derecha, un snare**. Cada salto abre una ranura vertical donde asoma otro elemento. El grave se va. |
+| **2 · Persona 1** | La persona 1 entra **por la izquierda o por la derecha** y detrás de ella se **despliega un elemento**: del lado por donde entró el elemento nuevo, del otro lo anterior. El borde entre los dos es **orgánico**: los contenidos se **funden** uno en el otro con desplazamiento, y una línea fina vertical marca el corte (sin brillos). **La línea va y viene con la persona**: si retrocede, el elemento se vuelve a cerrar. El filtro del grave se abre a medida que avanza. Cuando llega al otro borde (o sale de cuadro de ese lado), termina de cruzar; si vuelve a salir por donde entró, la línea vuelve afuera y espera. |
+| **3 · Persona 2** | Igual con la persona 2 y otro elemento (también por cualquier lado). La línea sigue a quien **entra**, no a la persona 1 que ya está en escena. |
+| **4A · Saltos** | Cuando la persona **cae** de un salto: si está a la **izquierda suena un bombo**, a la **derecha un snare**, y la pantalla hace un **flash invertido** (un negativo de un instante, como un estrobo de un solo disparo). El grave se va. |
 | **4B · Llamada** | Se abre la ventana con la **llamada real**. Cuando quien llama **sacude la mano suena un shaker** (un golpe por cada cambio de sentido, como uno de verdad) y salen chispas desde su mano. Los saltos siguen sonando. |
 
 - Si una línea está a mitad de camino y apretás la escena siguiente, primero termina de cruzar
@@ -57,6 +57,12 @@ npm run show    # salida:   http://localhost:5190/
 - Si la salida se recarga en medio del show, retoma la escena en la que estaba (si pasaron menos de
   5 minutos; una salida abierta de nuevo más tarde arranca en negro).
 - Después de COLGAR, el botón 4B (o ATENDER) vuelve a abrir la llamada.
+
+### La cámara en la botonera
+
+Si la botonera está en la misma compu que la salida, la vista de la cámara del panel CÁMARA es la
+cámara en vivo (30 cuadros por segundo), con un punto y una línea en la posición de cada persona
+detectada. Desde un iPad o un teléfono se ven miniaturas (15 por segundo).
 
 ### Respaldo si la cámara falla (en vivo)
 
@@ -106,7 +112,8 @@ el de siempre) y **s** (más preciso, si la Mac va sobrada).
 - Elegí la cámara del escenario en el panel CÁMARA › Calibración y detección › Cámara (la "por
   defecto" puede ser la de la MacBook o un iPhone con Cámara de Continuidad).
 - Cámara de frente al escenario (del lado del público), a ~1–1,5 m de altura, que vea a las dos
-  personas **de cuerpo entero, con los pies** (sin pies no hay saltos). Que también vea la pantalla
+  personas **de cuerpo entero, con los pies**. Si la cámara corta a la persona abajo (por ejemplo una
+  webcam de compu, para ensayar), los saltos se miden con la cadera o los hombros. Que también vea la pantalla
   de fondo no molesta.
 - **Calibración** (panel CÁMARA): pedile a alguien que se pare en el borde izquierdo de la pantalla y
   usá *Fijar borde IZQ con un click* sobre la miniatura; lo mismo con el derecho. Así la línea queda

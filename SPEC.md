@@ -9,14 +9,15 @@ no los toca. Puerto propio **5190**. Chrome con perfil propio.
 |---|---|---|---|
 | **0 Negro** | negro | silencio | — |
 | **1 Horizontal** | blanco y negro: una línea horizontal blanca sobre negro (o un horizonte) que se mueve | un **grave** (drone) cuyo **filtro pasabajos** sigue la altura de la línea | nada (no hay personas) |
-| **2 Persona 1** | la persona 1 camina de izquierda a derecha delante de la pantalla; detrás de ella se **despliega un elemento** (de 4): a la izquierda de una **línea vertical orgánica con desplazamiento** está el elemento nuevo, a la derecha lo anterior | el grave sigue; el filtro se abre a medida que avanza | personas (cámara + YOLO11-pose) |
+| **2 Persona 1** | la persona 1 entra por la izquierda o la derecha; detrás de ella se **despliega un elemento** (de 4): del lado por donde entró el nuevo, del otro lo anterior, con un **borde orgánico que funde los dos contenidos** (desplazamiento + mezcla por ruido) y una línea fina vertical; la línea **va y viene** con la persona | el grave sigue; el filtro se abre a medida que avanza | personas (cámara + YOLO11-pose) |
 | **3 Persona 2** | entra la persona 2 y despliega otro elemento sobre el anterior, igual | el filtro del grave se cierra un poco (0.55) y se vuelve a abrir con su avance | personas |
-| **4a Saltos** | fondo = último elemento; cada salto abre una **ranura vertical** donde asoma otro elemento | salto de la persona de la **izquierda = bombo**, de la **derecha = snare** | saltos |
+| **4a Saltos** | fondo = último elemento; al **caer** de cada salto la pantalla hace un **flash invertido** (un instante en negativo; la ranura con otro elemento queda como opción) | al caer: persona de la **izquierda = bombo**, de la **derecha = snare** | saltos |
 | **4b Llamada** | aparece una **llamada real** (video de otra persona en otro lugar) en una ventana que se abre con dos líneas verticales | cuando quien llama **mueve la mano = shaker**; los saltos siguen sonando | manos en el video de la llamada (MediaPipe Hands) |
 
-La línea entre elementos tiene que leerse como **una línea vertical** (núcleo blanco nítido + brillo)
-pero **orgánica**: ondula a lo largo de y, su grosor varía, y la imagen a los dos lados se
-**desplaza** (como un displacement líquido) cerca de ella.
+La línea entre elementos tiene que leerse como **una línea vertical** fina y nítida (SIN brillos ni
+halos: nada de glow en ningún contenido) pero **orgánica**: ondula a lo largo de y, y cerca de ella
+los dos contenidos se **funden** (lenguas de uno metidas en el otro) y se **desplazan** (displacement
+líquido).
 
 ## Estructura
 
@@ -149,11 +150,14 @@ render.ms                                 // ms de GPU/CPU aprox. del último di
   fundido: 0..1,                    // 1 = todo negro encima
   base: 'negro'|'horizontal'|'e0'|'e1'|'e2'|'e3',   // capa a la DERECHA de la costura (o toda la pantalla si nuevo == null)
   nuevo: null | (igual que base),   // capa a la IZQUIERDA de la costura
-  costura: { x, alfa: 0..1, amplitud, ancho, desplazamiento, linea, grosor },   // los cinco últimos = config.costura
+  costura: { x, lado: 1 | -1, alfa: 0..1, amplitud, ancho, desplazamiento, fusion, linea, grosor },
+                                    // lado 1: lo nuevo a la IZQUIERDA del borde (entró por la izquierda); −1: a la derecha.
+                                    // amplitud..grosor = config.costura
   horizontal: { altura: 0..1 (0 abajo), grosor, estilo: 'linea'|'horizonte', pulso: 0..1 },
   golpes: [ { x, edad /*s*/, fuerza: 0..1, capa: 'e0'..'e3', tipo: 'bombo'|'snare' } ],   // ≤ 6 activos
   llamada: null | { abre: 0..1, ring: 0..1, alto, cy, recorte: {l,r,t,b}, espejo: bool, destello: 0..1 },
-  destello: 0..1,                   // flash global breve
+  destello: 0..1,                   // flash blanco global breve (sin uso por defecto)
+  invertir: 0 | 1,                  // flash invertido (negativo) de la pantalla: el golpe de un salto
   grano: 0..1,
   energia: [e0, e1, e2, e3],        // 0..1 reacción de cada elemento (sube con golpes)
 }

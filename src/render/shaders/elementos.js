@@ -17,8 +17,8 @@ ${RUIDO}
 `;
 
 // ── Horizontal: ESTRICTAMENTE blanco y negro ────────────────────────────────────────────────────
-// 'linea': fondo negro y una línea blanca a la altura pedida, apenas orgánica, con un halo que late
-// con el grave. 'horizonte': blanco arriba, negro abajo, borde suave con la misma ondulación.
+// 'linea': fondo negro y una línea blanca nítida a la altura pedida, apenas orgánica (sin halo).
+// 'horizonte': blanco arriba, negro abajo, borde nítido con la misma ondulación.
 export const FS_HORIZONTAL = /* glsl */ `${CABECERA}
 out vec4 salida;
 uniform vec2 uRes;
@@ -40,17 +40,9 @@ void main() {
   float c;
   if (uEstilo < 0.5) {
     float ady = abs(dy);
-    float nucleo = 1.0 - smoothstep(mitad - 0.7, mitad + 0.7, ady);
-    // Halo en dos escalas: uno pegado (le da cuerpo) y uno ancho muy tenue (aire alrededor).
-    float pulso = 0.55 + 0.45 * uPulso;
-    float halo = exp(-ady / (mitad * 2.2 + 2.0)) * 0.42 * pulso
-               + exp(-pow(ady / (uRes.y * 0.05), 2.0)) * 0.10 * pulso
-               + exp(-pow(ady / (uRes.y * 0.20), 2.0)) * 0.025 * uPulso;
-    c = nucleo + halo * (1.0 - nucleo);
+    c = 1.0 - smoothstep(mitad - 0.7, mitad + 0.7, ady);   // sólo la línea: nada de halo
   } else {
-    float borde = mitad * 2.0 + 1.0;
-    c = smoothstep(-borde, borde, dy);
-    c += exp(-abs(dy) / (borde * 2.5)) * 0.12 * uPulso * (1.0 - c);
+    c = smoothstep(-0.8, 0.8, dy);                          // borde nítido, sin halo
     // El blanco de arriba no es plano: respira apenas (sigue siendo gris puro).
     c *= 1.0 - 0.06 * smoothstep(0.0, 1.0, uv.y - y0) * (0.5 + 0.5 * ruido(vec2(x * 0.8, uv.y * 1.5 + uT * 0.05)));
   }
@@ -114,7 +106,7 @@ void main() {
   vec3 col = paleta(pow(calor, 1.25));
   // Humo rojo oscuro arriba para que lo frío no sea negro plano.
   col += vec3(0.09, 0.012, 0.004) * smoothstep(0.35, 1.0, alt) * (0.6 + 0.4 * fbm3(p * 2.0 + vec2(0.0, -t * 0.5)));
-  col += vec3(1.0, 0.55, 0.15) * brasas(p, uT) * (0.55 + 0.45 * uEnergia);
+  // (Sin brasas: nada de brillos agregados.)
   col *= 1.0 + 0.25 * uEnergia;
   salida = vec4(col, 1.0);
 }
@@ -139,7 +131,7 @@ float causticas(vec2 p, float t) {
     if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
   }
   float borde = sqrt(d2) - sqrt(d1);
-  return exp(-borde * 17.0) * 0.82 + exp(-borde * 4.5) * 0.18;
+  return exp(-borde * 17.0) * 0.9;   // líneas finas, sin halo alrededor
 }
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
@@ -161,15 +153,7 @@ void main() {
   // Las cáusticas se ven más en unas zonas que en otras (como sobre un fondo irregular).
   float zonas = 0.35 + 0.65 * smoothstep(-0.45, 0.45, fbm3(pw * 0.9 + vec2(t * 0.02, 3.0)));
   col += caus * vec3(0.30, 0.68, 0.86) * cerca * zonas * (0.9 + 0.7 * uEnergia);
-  // Rayos de luz en abanico desde un punto por encima de la pantalla, que se mecen despacio.
-  vec2 fuente = vec2(0.3 * sin(t * 0.027), 1.0);
-  vec2 d = p - fuente;
-  float ang = atan(d.x, -d.y);
-  float rayo = 0.6 * ruido(vec2(ang * 13.0, t * 0.05)) + 0.4 * ruido(vec2(ang * 37.0 + 4.0, t * 0.09));
-  rayo = smoothstep(-0.15, 0.75, rayo);
-  rayo *= 0.6 + 0.4 * ruido(vec2(ang * 5.0 - 2.0, p.y * 1.5 + t * 0.04));
-  float caida = pow(1.0 - prof, 1.25);
-  col += vec3(0.28, 0.58, 0.78) * rayo * caida * 0.30 * (1.0 + 0.5 * uEnergia);
+  // (Sin rayos de luz: nada de brillos agregados.)
   // Partículas en suspensión, pocas y tenues.
   vec2 g = pw * 24.0 + vec2(t * 0.05, t * 0.10);
   vec2 gid = floor(g);

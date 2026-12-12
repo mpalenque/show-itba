@@ -24,14 +24,15 @@ export const DESL = {
   'camara.xIzq': { etiqueta: 'Borde izq.', min: 0, max: 1, paso: 0.001, formato: f3, ayuda: 'x de la imagen de la cámara que cae en el borde IZQUIERDO de la pantalla' },
   'camara.xDer': { etiqueta: 'Borde der.', min: 0, max: 1, paso: 0.001, formato: f3, ayuda: 'x de la imagen de la cámara que cae en el borde DERECHO de la pantalla' },
   'costura.desfase': { etiqueta: 'Desfase', min: -0.3, max: 0.3, paso: 0.005, formato: f3, centro: 0, ayuda: 'Dónde va la línea respecto de la persona (fracción de pantalla; negativo = atrás de ella)' },
-  'costura.velocidadMax': { etiqueta: 'Velocidad máx.', min: 0.1, max: 3, paso: 0.05, formato: pantallasPorSeg, ayuda: 'Tope de velocidad de la línea, en anchos de pantalla por segundo' },
-  'costura.suavizado': { etiqueta: 'Suavizado', min: 0, max: 1, paso: 0.01, formato: seg, ayuda: 'Constante de tiempo con la que la línea sigue a la persona' },
-  'costura.completarDesde': { etiqueta: 'Completa desde', min: 0.5, max: 1, paso: 0.01, formato: f2, ayuda: 'Cuando la persona pasa de esta x de pantalla, la línea termina de cruzar sola' },
+  'costura.velocidadMax': { etiqueta: 'Velocidad máx.', min: 0.1, max: 6, paso: 0.05, formato: pantallasPorSeg, ayuda: 'Tope de velocidad de la línea, en anchos de pantalla por segundo' },
+  'costura.suavizado': { etiqueta: 'Suavizado', min: 0, max: 0.5, paso: 0.005, formato: seg, ayuda: 'Cuánto tarda la línea en alcanzar a la persona (chico = pegada a ella)' },
+  'costura.completarDesde': { etiqueta: 'Completa desde', min: 0.5, max: 1, paso: 0.01, formato: f2, ayuda: 'Si la persona sale de cuadro pasado este punto del otro lado, la línea termina de cruzar sola' },
   'costura.barridoSeg': { etiqueta: 'Duración barrido', min: 1, max: 20, paso: 0.5, formato: seg1, ayuda: 'Cuánto tarda el BARRIDO AUTO en cruzar la pantalla' },
   'costura.amplitud': { etiqueta: 'Ondulación', min: 0, max: 0.15, paso: 0.001, formato: f3, ayuda: 'Cuánto ondula la línea a lo largo de su alto' },
-  'costura.ancho': { etiqueta: 'Ancho deform.', min: 0, max: 0.3, paso: 0.005, formato: f3, ayuda: 'Ancho de la zona desplazada a cada lado de la línea' },
-  'costura.desplazamiento': { etiqueta: 'Desplazamiento', min: 0, max: 0.2, paso: 0.002, formato: f3, ayuda: 'Fuerza del desplazamiento líquido cerca de la línea' },
-  'costura.linea': { etiqueta: 'Brillo línea', min: 0, max: 2, paso: 0.05, formato: f2 },
+  'costura.ancho': { etiqueta: 'Ancho fusión', min: 0.01, max: 0.4, paso: 0.005, formato: f3, ayuda: 'Ancho de la zona donde los dos contenidos se funden, a cada lado del borde' },
+  'costura.desplazamiento': { etiqueta: 'Desplazamiento', min: 0, max: 0.3, paso: 0.002, formato: f3, ayuda: 'Fuerza del desplazamiento líquido cerca del borde' },
+  'costura.fusion': { etiqueta: 'Fusión', min: 0, max: 1, paso: 0.01, formato: f2, ayuda: 'Cuánto se meten los contenidos uno en el otro (0 = corte nítido)' },
+  'costura.linea': { etiqueta: 'Línea', min: 0, max: 1, paso: 0.05, formato: f2, ayuda: 'Intensidad de la línea fina del borde (0 = sin línea)' },
   'costura.grosor': { etiqueta: 'Grosor línea', min: 0.2, max: 4, paso: 0.05, formato: veces },
   'horizontal.velocidad': { etiqueta: 'Velocidad auto', min: 0, max: 0.3, paso: 0.005, formato: f3, ayuda: 'Qué tan rápido deriva la línea en modo AUTO' },
   'horizontal.grosor': { etiqueta: 'Grosor', min: 0.001, max: 0.05, paso: 0.001, formato: f3, ayuda: 'Grosor de la línea (fracción del alto de la pantalla)' },
@@ -40,6 +41,7 @@ export const DESL = {
   'horizontal.resonancia': { etiqueta: 'Resonancia', min: 0.5, max: 20, paso: 0.1, formato: q },
   'saltos.umbral': { etiqueta: 'Umbral', min: 0.02, max: 0.3, paso: 0.005, formato: f3, ayuda: 'Cuánto se tienen que elevar los pies (fracción del alto del cuerpo) para contar como salto' },
   'saltos.enfriamiento': { etiqueta: 'Enfriamiento', min: 0.05, max: 1.5, paso: 0.01, formato: seg, ayuda: 'Tiempo mínimo entre dos golpes de la misma persona' },
+  'saltos.flashMs': { etiqueta: 'Flash invertido', min: 0, max: 400, paso: 10, formato: v => `${Math.round(v)} ms`, ayuda: 'Cuánto dura el negativo de la pantalla con cada golpe (0 = sin flash)' },
   'saltos.division': { etiqueta: 'División', min: 0, max: 1, paso: 0.01, formato: f2, ayuda: 'x de pantalla que separa el bombo (izquierda) del snare (derecha)' },
   'shaker.sensibilidad': { etiqueta: 'Sensibilidad', min: 0.3, max: 3, paso: 0.05, formato: f2, ayuda: '0.3 = hay que sacudir fuerte · 3 = cualquier gesto suena' },
   'llamada.recorte.l': { etiqueta: 'Recorte izq.', min: 0, max: 0.45, paso: 0.005, formato: pct },
@@ -363,13 +365,13 @@ export function panelCostura(ctx) {
       fila(bSeguir, bBarrido, bCompletar),
       h('div', { class: 'dos' }, e2.el, e3.el),
       plegable('Avanzado: seguimiento', [
-        F.desl('costura.desfase').el, F.int('costura.soloAvanza', 'Sólo avanza', { ayuda: 'La línea nunca retrocede' }).el,
+        F.desl('costura.desfase').el, F.int('costura.soloAvanza', 'Sólo avanza', { ayuda: 'Apagado: la línea va y viene con la persona. Prendido: nunca retrocede' }).el,
         F.desl('costura.velocidadMax').el, F.desl('costura.suavizado').el,
         F.desl('costura.completarDesde').el, F.desl('costura.barridoSeg').el,
       ], { clave: 'costura-seguimiento' }),
       plegable('Avanzado: aspecto de la línea', [
         F.desl('costura.amplitud').el, F.desl('costura.ancho').el, F.desl('costura.desplazamiento').el,
-        F.desl('costura.linea').el, F.desl('costura.grosor').el,
+        F.desl('costura.fusion').el, F.desl('costura.linea').el, F.desl('costura.grosor').el,
       ], { clave: 'costura-aspecto' }),
     ],
   });
@@ -421,7 +423,9 @@ export function panelSaltos(ctx) {
       h('div', { class: 'personas-marco' }, filas, vacio),
       h('div', { class: 'dos' }, F.int('saltos.activo', 'Saltos activos').el, F.int('saltos.en4b', 'Suenan en 4B', { ayuda: 'Los saltos siguen sonando durante la llamada' }).el),
       F.desl('saltos.umbral').el,
-      F.seg('saltos.disparo', 'Suena al', [{ valor: 'despegue', texto: 'DESPEGAR' }, { valor: 'caida', texto: 'CAER' }]).el,
+      F.seg('saltos.disparo', 'Suena al', [{ valor: 'caida', texto: 'CAER' }, { valor: 'despegue', texto: 'DESPEGAR' }]).el,
+      F.desl('saltos.flashMs').el,
+      F.int('saltos.ranura', 'Ranura con otro elemento', { ayuda: 'Además del flash, abrir una ranura donde asoma otro elemento' }).el,
       F.desl('saltos.enfriamiento').el,
       F.desl('saltos.division').el,
       F.int('saltos.invertir', 'Invertir lados', { si: 'SNARE | BOMBO', no: 'BOMBO | SNARE', ayuda: 'Bombo a la derecha y snare a la izquierda' }).el,
@@ -647,10 +651,43 @@ const RESOLUCIONES = [
 export function panelCamara(ctx) {
   const { S } = ctx;
   const F = fabricas(ctx);
+  // Vista fluida: si la botonera está en la misma compu que la salida (localhost, o sin servidor en el
+  // mismo Chrome), abre la MISMA cámara directo (30 cuadros por segundo) en vez de las miniaturas que
+  // manda la salida. Encima van las personas que detecta la salida. Desde un iPad: miniaturas.
+  const local = SIN_SERVIDOR || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  let video = null, idAbierto = null;
+  const enVivo = () => video && video.readyState >= 2;
   const lienzo = ctx.lienzo(new Lienzo('lienzo', (g, W, H) => dibujarCamara(g, W, H, {
-    img: S.mini.img, fresca: ctx.fresco('mini'), personas: ctx.personas(), cfg: S.config,
-    estado: ctx.estadoFresco(), fijando: S.fijando, hoverX: S.hoverX,
+    img: enVivo() ? video : S.mini.img, fresca: enVivo() || ctx.fresco('mini'), espejar: enVivo() && !!S.config.camara.espejo,
+    personas: ctx.personas(), cfg: S.config, estado: ctx.estadoFresco(), fijando: S.fijando, hoverX: S.hoverX,
   })));
+  async function abrirLocal() {
+    if (!local || !navigator.mediaDevices?.getUserMedia) return;
+    const id = S.config.camara.deviceId || '';
+    if (idAbierto === id) return;
+    cerrarLocal();
+    idAbierto = id;
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({
+        video: { ...(id ? { deviceId: { exact: id } } : {}), width: { ideal: 640 }, height: { ideal: 360 } }, audio: false,
+      });
+      if (idAbierto !== id) { st.getTracks().forEach(t => t.stop()); return; }
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.srcObject = st;
+      await v.play();
+      video = v;
+      const marcar = () => { if (video !== v) return; lienzo.sucio = true; v.requestVideoFrameCallback(marcar); };
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(marcar);
+      else { const bucle = () => { if (video !== v) return; lienzo.sucio = true; requestAnimationFrame(bucle); }; bucle(); }
+    } catch { video = null; /* sin permiso o en uso: quedan las miniaturas */ }
+  }
+  function cerrarLocal() {
+    if (video) { video.srcObject?.getTracks?.().forEach(t => t.stop()); video = null; }
+    idAbierto = null;
+  }
+  ctx.on('config', () => { abrirLocal(); });
+  addEventListener('pagehide', cerrarLocal);
+  abrirLocal();
   const vista = h('div', { class: 'vista vista-camara' }, lienzo.canvas);
   const fraccionX = e => { const r = vista.getBoundingClientRect(); return limitar((e.clientX - r.left) / Math.max(1, r.width)); };
   vista.addEventListener('pointermove', e => { if (S.fijando) { S.hoverX = fraccionX(e); lienzo.sucio = true; } });

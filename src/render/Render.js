@@ -38,7 +38,7 @@ const GOLPE = {
   snare: { ancho: 0.12, dura: 0.35, abre: 0.05, destello: 0.045 },
 };
 // Valores por defecto de la costura (= config.costura) por si ev viene incompleto.
-const COSTURA = { x: 0.5, alfa: 1, amplitud: 0.03, ancho: 0.09, desplazamiento: 0.05, linea: 1, grosor: 1 };
+const COSTURA = { x: 0.5, alfa: 1, amplitud: 0.03, ancho: 0.14, desplazamiento: 0.09, fusion: 0.7, linea: 0.8, grosor: 0.8, lado: 1 };
 
 const num = (v, def) => { const n = Number(v); return Number.isFinite(n) ? n : def; };
 const lim = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -339,7 +339,9 @@ export class Render {
   }
 
   _ajustarTamano() {
-    const dpr = Math.min(Math.max(num(window.devicePixelRatio, 1), 0.5), 2);
+    // Un píxel por punto de pantalla (en una Retina, la mitad de lado: 4 veces menos trabajo; en un
+    // proyector da igual). render.escala lo baja más si hace falta.
+    const dpr = Math.min(Math.max(num(window.devicePixelRatio, 1), 0.5), 1);
     let w = Math.max(1, Math.round(this._cssW * dpr * this._escala));
     let h = Math.max(1, Math.round(this._cssH * dpr * this._escala));
     const tope = this._maxLado || 4096;
@@ -463,11 +465,16 @@ export class Render {
     const cAlfa = n01(c.alfa, COSTURA.alfa);
     const cLinea = lim(num(c.linea, COSTURA.linea), 0, 2);
     const cGros = lim(num(c.grosor, COSTURA.grosor), 0.2, 5);
+    const cFusion = lim(num(c.fusion, COSTURA.fusion), 0, 1);
+    // lado +1: lo nuevo a la izquierda del borde (entró por la izquierda); −1: a la derecha.
+    const cLado = num(c.lado, COSTURA.lado) < 0 ? -1 : 1;
     let costuraOn = false;
     let nuevo = -1;
     if (nuevoPedido !== null) {
-      if (cx > 1.05) base = nuevoPedido;          // ya cruzó: todo es lo nuevo
-      else if (cx >= -0.05) { costuraOn = true; nuevo = nuevoPedido; }
+      const cruzo = cLado > 0 ? cx > 1.05 : cx < -0.05;      // ya cruzó: todo es lo nuevo
+      const nada = cLado > 0 ? cx < -0.05 : cx > 1.05;       // todavía no entró: todo es lo de antes
+      if (cruzo) base = nuevoPedido;
+      else if (!nada) { costuraOn = true; nuevo = nuevoPedido; }
     }
     // Velocidad de la costura (para el arrastre líquido al caminar).
     if (costuraOn && this._costuraPrev !== null && dt > 0) {
@@ -493,10 +500,12 @@ export class Render {
     };
     // Márgenes: hasta dónde puede ir a leer la composición desde la línea (ondulación + desplazamiento
     // líquido, que el shader acota a D_MAX, + separación cromática). Más chico = menos píxeles generados.
-    const D_MAX = 0.04;
-    const margen = cAmp * 1.3 + Math.min(cDesp * 1.1 / A, D_MAX) + 0.035;
-    if (costuraOn) { pedir(nuevo, 0, cx + margen); pedir(base, cx - margen, 1); }
-    else pedir(base, 0, 1);
+    const D_MAX = 0.08;
+    const margen = cAmp * 1.3 + cAncho * (1.2 + cFusion) + Math.min(cDesp * 1.1 / A, D_MAX) + 0.04;
+    if (costuraOn) {
+      if (cLado > 0) { pedir(nuevo, 0, cx + margen); pedir(base, cx - margen, 1); }
+      else { pedir(nuevo, cx - margen, 1); pedir(base, 0, cx + margen); }
+    } else pedir(base, 0, 1);
     const gAmp = cAmp * 0.7;
     for (const g of golpes) {
       const m = g.mitad + gAmp * 1.3 + Math.min(g.desp * 1.1 / A, D_MAX) + 0.045;
@@ -566,6 +575,8 @@ export class Render {
     gl.uniform1f(u.uCLinea, cLinea * cAlfa * borde);
     gl.uniform1f(u.uCGros, cGros);
     gl.uniform1f(u.uCVel, this._velCostura * borde);
+    gl.uniform1f(u.uCLado, cLado);
+    gl.uniform1f(u.uCFusion, cFusion * borde);
 
     const gA = this._gA, gB = this._gB;
     gA.fill(0); gB.fill(0);
@@ -582,6 +593,7 @@ export class Render {
 
     gl.uniform1f(u.uZoom, zoom);
     gl.uniform1f(u.uDestello, n01(ev.destello, 0));
+    gl.uniform1f(u.uInvertir, n01(ev.invertir, 0));
     gl.uniform1f(u.uGrano, lim(num(ev.grano, 0.06), 0, 1));
     gl.uniform1f(u.uFundido, fundido);
     gl.uniform1f(u.uSemilla, (this._cuadro % 997) + 0.5);
@@ -749,13 +761,11 @@ export class Render {
     gl.uniform1f(u.uLOn, 1);
     gl.uniform4f(u.uLRect, rect.x0, 1 - rect.y1, rect.x1, 1 - rect.y0);
     gl.uniform1f(u.uLAbre, abreE);
-    gl.uniform1f(u.uLLinea, intensidad);
-    gl.uniform1f(u.uLHalo, intensidad * (1 + 1.6 * dest));
+    gl.uniform1f(u.uLLinea, lim(intensidad * (1 + 0.6 * dest), 0, 1));
     gl.uniform1f(u.uLDesp, 0.045 * Math.sin(Math.PI * abreE) + 0.006 * abreE + 0.008 * ring * (1 - abreE));
     gl.uniform1f(u.uLVideo, hayVideo ? 1 : 0);
     gl.uniform4f(u.uLRec, rc.l, rc.r, rc.t, rc.b);
     gl.uniform1f(u.uLEspejo, L.espejo ? 1 : 0);
-    gl.uniform1f(u.uLSombra, 0.45 * abreE);
   }
 
   // Tiempo de GPU con EXT_disjoint_timer_query_webgl2 (si el navegador lo da). Una consulta a la

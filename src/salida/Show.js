@@ -25,6 +25,11 @@ import { SIN_SERVIDOR } from '../comun/modo.js';
 
 const FUERA_IZQ = -0.08;
 const FUERA_DER = 1.08;
+// La línea con lado: +1 = la persona entró por la izquierda (lo nuevo a su izquierda, cruza hacia la
+// derecha); −1 = entró por la derecha. 0 = todavía no hay nadie (la línea espera afuera).
+const inicioDe = lado => (lado < 0 ? FUERA_DER : FUERA_IZQ);
+const finDe = lado => (lado < 0 ? FUERA_IZQ : FUERA_DER);
+const progresoDe = (x, lado) => (lado < 0 ? 1 - x : x);
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const suave = x => x * x * (3 - 2 * x);
 const NOMBRE = Object.fromEntries(ESCENAS.map(e => [e.id, e.nombre]));
@@ -119,8 +124,9 @@ export class Show {
     switch (m.a) {
       case 'barrido':
         if (!enCurso) { this.evento('aviso', 'No hay una línea cruzando'); break; }
-        c.modo = 'barrido'; c.bDesde = Math.max(c.x, FUERA_IZQ); c.bT = 0;
-        c.bDur = Math.max(0.6, this.cfg.costura.barridoSeg * (FUERA_DER - c.bDesde) / (FUERA_DER - FUERA_IZQ));
+        if (!c.lado) { c.lado = 1; c.x = inicioDe(1); }
+        c.modo = 'barrido'; c.bDesde = c.x; c.bT = 0;
+        c.bDur = Math.max(0.6, this.cfg.costura.barridoSeg * Math.abs(finDe(c.lado) - c.bDesde) / (FUERA_DER - FUERA_IZQ));
         this.evento('aviso', 'Barrido automático');
         break;
       case 'completar':
@@ -130,6 +136,8 @@ export class Show {
       case 'costura':
         if (!enCurso) { this.evento('aviso', 'No hay una línea cruzando'); break; }
         if (!Number.isFinite(m.x) || c.modo === 'completando') break;   // completando dura < 1 s
+        // El fader va de izquierda a derecha de la pantalla: sin persona todavía, lo nuevo entra por la izquierda.
+        if (!c.lado) { c.lado = 1; c.x = inicioDe(1); }
         c.modo = 'manual'; c.manualX = clamp(m.x, FUERA_IZQ, FUERA_DER);
         break;
       case 'seguir':
@@ -209,7 +217,7 @@ export class Show {
           const previa = id === '3' ? `e${clamp(Math.round(cfgNum(this.cfg.escenas.e2.elemento, 0)), 0, 3)}` : 'horizontal';
           this.base = previa !== this.nuevo ? previa : 'horizontal';
         }
-        this.costura = { x: FUERA_IZQ, modo: 'persona', completa: false, manualX: FUERA_IZQ, perdidoT: 0 };
+        this.costura = { x: FUERA_IZQ, lado: 0, modo: 'persona', completa: false, manualX: FUERA_IZQ, perdidoT: 0 };
         this.caminante.reiniciar();
         this.caminanteId = null;
         this.fundido.a(0, 1.2);
@@ -235,10 +243,11 @@ export class Show {
     const c = this.costura;
     if (!this.nuevo || c.completa) return;
     if (c.modo === 'completando' && c.cDur <= seg) return;
+    if (!c.lado) { c.lado = 1; c.x = inicioDe(1); }
     c.modo = 'completando';
-    c.cDesde = Math.max(c.x, FUERA_IZQ);
+    c.cDesde = c.x;
     c.cT = 0;
-    c.cDur = Math.max(0.2, seg * (FUERA_DER - c.cDesde) / (FUERA_DER - 0.5));
+    c.cDur = Math.max(0.2, seg * Math.abs(finDe(c.lado) - c.cDesde) / (FUERA_DER - 0.5));
   }
 
   _terminarCostura() {
@@ -250,7 +259,7 @@ export class Show {
     if (this.pendiente) { const p = this.pendiente; this.pendiente = null; this.entrar(p); }
   }
 
-  _costuraQuieta() { return { x: FUERA_DER, modo: 'quieta', completa: true, manualX: FUERA_DER, perdidoT: 0 }; }
+  _costuraQuieta() { return { x: FUERA_DER, lado: 1, modo: 'quieta', completa: true, manualX: FUERA_DER, perdidoT: 0 }; }
 
   _conFundido(fn) {
     this.fundido.a(1, 0.35);
@@ -292,11 +301,15 @@ export class Show {
 
   golpe(tipo, x, fuerza, manual = false, id = null) {
     this.audio.golpe?.(tipo, fuerza);
-    const capaIdx = clamp(Math.round(cfgNum(this.cfg.escenas.e4a[tipo], tipo === 'bombo' ? 2 : 3)), 0, 3);
-    this.golpes.push({ x, t0: this.t, fuerza, capa: `e${capaIdx}`, tipo });
-    if (this.golpes.length > 6) this.golpes.shift();
-    this.energia[capaIdx] = Math.min(1, this.energia[capaIdx] + 0.6 * fuerza);
-    this.destello = Math.max(this.destello, tipo === 'bombo' ? 0.12 * fuerza : 0.18 * fuerza);
+    // BANG: la pantalla se invierte un instante (un solo disparo de estrobo).
+    const flash = Math.max(0, cfgNum(this.cfg.saltos.flashMs, 90)) / 1000;
+    if (flash > 0) this.invertirHasta = this.t + flash;
+    // Opcional (saltos.ranura): además, la ranura con otro elemento (el efecto anterior).
+    if (this.cfg.saltos.ranura) {
+      const capaIdx = clamp(Math.round(cfgNum(this.cfg.escenas.e4a[tipo], tipo === 'bombo' ? 2 : 3)), 0, 3);
+      this.golpes.push({ x, t0: this.t, fuerza, capa: `e${capaIdx}`, tipo });
+      if (this.golpes.length > 6) this.golpes.shift();
+    }
     this.evento(tipo, `${tipo === 'bombo' ? 'BOMBO' : 'SNARE'}${manual ? ' (manual)' : ` · persona ${id ?? '?'}`}`, { x, fuerza });
   }
 
@@ -309,7 +322,7 @@ export class Show {
     this.audio.golpe?.('shaker', fuerza);
     this.destelloLlamada = Math.max(this.destelloLlamada, 0.25 + 0.6 * fuerza);
     const p = mano ? this._manoAPantalla(mano.x, mano.y) : this._centroLlamada();
-    if (p) this.render.chispas(p.x, p.y, { n: Math.round(10 + 22 * fuerza), fuerza, color: [1, 0.96, 0.88] });
+    void p;   // (sin chispas: nada de brillos; el borde de la ventana marca el golpe)
     // A la botonera, como mucho ~8 por segundo (un shaker rápido manda muchos).
     if (manual || this.t - this.marcas.shaker > 0.12) {
       this.marcas.shaker = this.t;
@@ -356,7 +369,8 @@ export class Show {
     this.nuevo = capa(p.nuevo);
     if (this.nuevo && !p.completa) {
       const x = clamp(cfgNum(p.costuraX, FUERA_IZQ), FUERA_IZQ, FUERA_DER);
-      this.costura = { x, modo: 'persona', completa: false, manualX: x, perdidoT: 0 };
+      const lado = p.lado === -1 || p.lado === 1 ? p.lado : 0;
+      this.costura = { x: lado ? x : FUERA_IZQ, lado, modo: 'persona', completa: false, manualX: x, perdidoT: 0 };
       // Si estaba terminando sola (barrido, completar, o yendo a otra escena), que termine.
       if (IDS_ESCENA.includes(p.pendiente)) this.pendiente = p.pendiente;
       if (this.pendiente || p.modo === 'barrido' || p.modo === 'completando') this.completar(0.8);
@@ -393,7 +407,7 @@ export class Show {
 
     // Grave: el filtro sigue a la horizontal; en 2 y 3 se abre a medida que la persona avanza.
     let objCorte = this.altura;
-    const avance = this.nuevo ? clamp(this.costura.x) : 1;
+    const avance = this.nuevo ? (this.costura.lado ? clamp(progresoDe(this.costura.x, this.costura.lado)) : 0) : 1;
     if (this.escena === '2') objCorte = this.altura + (1 - this.altura) * avance;
     else if (this.escena === '3') objCorte = 0.55 + 0.45 * avance;
     else if (this.escena === '4a' || this.escena === '4b') objCorte = 1;
@@ -432,9 +446,9 @@ export class Show {
       base: this.base,
       nuevo: this.nuevo,
       costura: {
-        x: c.x, alfa: this.nuevo ? 1 : 0,
+        x: c.x, lado: c.lado || 1, alfa: this.nuevo ? 1 : 0,
         amplitud: cfg.costura.amplitud, ancho: cfg.costura.ancho, desplazamiento: cfg.costura.desplazamiento,
-        linea: cfg.costura.linea, grosor: cfg.costura.grosor,
+        fusion: cfg.costura.fusion, linea: cfg.costura.linea, grosor: cfg.costura.grosor,
       },
       horizontal: { altura: this.altura, grosor: cfg.horizontal.grosor, estilo: cfg.horizontal.estilo, pulso: this.audio.grave?.nivelActual ?? 0 },
       golpes: this.golpes.map(g => ({ x: g.x, edad: t - g.t0, fuerza: g.fuerza, capa: g.capa, tipo: g.tipo })),
@@ -443,6 +457,7 @@ export class Show {
         recorte: cfg.llamada.recorte, espejo: cfg.llamada.espejo, destello: this.destelloLlamada,
       } : null,
       destello: this.destello,
+      invertir: this.t < (this.invertirHasta ?? -1) ? 1 : 0,
       grano: cfg.render.grano,
       energia: this.energia,
     };
@@ -458,41 +473,50 @@ export class Show {
     if (this.escena === '0' && !this.pendiente) return;
     switch (c.modo) {
       case 'persona': {
-        const p = this.caminante.elegir(this.esc.personas, c.x, this.t);
+        const p = this.caminante.elegir(this.esc.personas, c, this.t);
         const traspaso = p != null && this.caminanteId != null && p.id !== this.caminanteId;
         this.caminanteId = p?.id ?? null;
         if (p) {
           c.perdidoT = 0;
-          let obj = p.xPantalla + cfg.desfase;
-          if (cfg.soloAvanza) obj = Math.max(obj, c.x);
+          // La primera persona define el lado: entró por la izquierda → lo nuevo se despliega a su
+          // izquierda; por la derecha → a su derecha.
+          if (!c.lado) { c.lado = p.xPantalla < 0.5 ? 1 : -1; c.x = inicioDe(c.lado); }
+          // La línea va donde está la persona (y vuelve si ella vuelve). desfase > 0 = adelante de
+          // ella en el sentido en que entró.
+          let obj = p.xPantalla + cfg.desfase * c.lado;
+          if (cfg.soloAvanza) obj = c.lado > 0 ? Math.max(obj, c.x) : Math.min(obj, c.x);
           obj = clamp(obj, FUERA_IZQ, FUERA_DER);
-          const k = 1 - Math.exp(-dt / Math.max(0.02, cfg.suavizado));
+          const k = 1 - Math.exp(-dt / Math.max(0.01, cfg.suavizado));
           const tope = Math.max(0.05, cfg.velocidadMax) * dt;
           c.x += clamp((obj - c.x) * k, -tope, tope);
-          if (!traspaso && p.xPantalla + cfg.desfase >= cfg.completarDesde) this.completar(0.9);
-        } else {
+          // Llegó al otro borde de la pantalla: la línea termina de cruzar.
+          if (!traspaso && progresoDe(p.xPantalla, c.lado) >= 1.0) this.completar(0.5);
+        } else if (c.lado) {
           c.perdidoT += dt;
-          // Se perdió a quien caminaba ya pasados los 3/4: terminó de cruzar (salió de cuadro).
-          if (c.x >= 0.75 && c.perdidoT > 0.7) this.completar(0.9);
+          const prog = progresoDe(c.x, c.lado);
+          // Se perdió a quien caminaba cerca del otro lado: salió de cuadro, terminó de cruzar.
+          if (prog >= cfg.completarDesde && c.perdidoT > 0.7) this.completar(0.6);
+          // Volvió a salir por donde entró: la línea vuelve afuera y espera a quien entre (por cualquier lado).
+          else if (prog <= 0.12 && c.perdidoT > 1.0) { c.x = FUERA_IZQ; c.lado = 0; this.caminante.reiniciar(); }
         }
         break;
       }
       case 'manual': {
         c.x += (c.manualX - c.x) * (1 - Math.exp(-dt / 0.08));
-        if (c.manualX >= 1.0 && c.x > 0.98) this.completar(0.4);
+        if (progresoDe(c.manualX, c.lado || 1) >= 1.0 && progresoDe(c.x, c.lado || 1) > 0.98) this.completar(0.4);
         break;
       }
       case 'barrido': {
         c.bT += dt;
         const k = clamp(c.bT / c.bDur);
-        c.x = c.bDesde + (FUERA_DER - c.bDesde) * suave(k);
+        c.x = c.bDesde + (finDe(c.lado) - c.bDesde) * suave(k);
         if (k >= 1) this._terminarCostura();
         break;
       }
       case 'completando': {
         c.cT += dt;
         const k = clamp(c.cT / c.cDur);
-        c.x = c.cDesde + (FUERA_DER - c.cDesde) * (1 - (1 - k) * (1 - k));
+        c.x = c.cDesde + (finDe(c.lado) - c.cDesde) * (1 - (1 - k) * (1 - k));
         if (k >= 1) this._terminarCostura();
         break;
       }
@@ -527,7 +551,7 @@ export class Show {
     return {
       escena: this.escena, base: this.base, nuevo: this.nuevo,
       costuraX: this.costura.x, completa: this.costura.completa, llamadaAbierta: this.llamadaAbierta,
-      modo: this.costura.modo, pendiente: this.pendiente,
+      modo: this.costura.modo, pendiente: this.pendiente, lado: this.costura.lado,
     };
   }
 
@@ -536,8 +560,8 @@ export class Show {
     const m = this.marcas;
     if (t - m.estado >= 0.1) { m.estado = t; this.enlace?.enviar(this.estado()); }
     if (this.controles <= 0) return;
-    if (t - m.vision >= 1 / 15) { m.vision = t; this.enlace?.enviar(this.vision()); }
-    if (t - m.mini >= 0.2) {
+    if (t - m.vision >= 1 / 30) { m.vision = t; this.enlace?.enviar(this.vision()); }
+    if (t - m.mini >= 1 / 15) {
       m.mini = t;
       const img = this.esc.miniatura?.(320);
       if (img) this.enlace?.enviar({ t: 'miniatura', img });
@@ -557,7 +581,7 @@ export class Show {
       t: 'estado',
       escena: this.escena, escenaSeg: this.t - this.escenaT0,
       pendiente: this.pendiente,
-      costura: { x: c.x, modo: c.modo, caminante: this.caminanteId, completa: c.completa },
+      costura: { x: c.x, lado: c.lado ?? 0, modo: c.modo, caminante: this.caminanteId, completa: c.completa },
       base: this.base, nuevo: this.nuevo,
       horizontal: { altura: this.altura, modo: (this.cfg.horizontal.modo === 'manual' || this.alturaForzada) ? 'manual' : 'auto' },
       grave: { nivel: clamp((a.grave?.nivel ?? 0) * this.cfg.audio.grave * this.cfg.audio.master), corte: this.corte },
@@ -583,7 +607,8 @@ export class Show {
       t: 'vision',
       w: est.ancho ?? 0, h: est.alto ?? 0,
       personas: (this.esc.personas ?? []).map(p => ({
-        id: p.id, caja: caja(p.caja), kp: p.kp ? p.kp.map(k => [r3(k[0]), r3(k[1]), r3(k[2])]) : null,
+        // Sólo lo que hace falta: la caja y la x (sin esqueleto: más liviano).
+        id: p.id, caja: caja(p.caja), kp: null,
         xPantalla: r3(p.xPantalla), enAire: !!p.enAire, elevacion: r3(p.elevacion ?? 0),
         caminante: p.id === this.caminanteId,
       })),

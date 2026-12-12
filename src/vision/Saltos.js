@@ -20,6 +20,9 @@
 //     no es saltar (un pie siempre toca el piso) y alejarse de la cámara sube los pies despacio.
 //   · aterriza con elevación < umbral·0.4. Más de 1.2 s "en el aire" no es un salto: se cancela y el
 //     piso se reacomoda donde están los pies.
+//   · SIN PIES A LA VISTA (la cámara corta a la persona abajo, como una webcam de compu): se mide con
+//     el tronco (las caderas, o los hombros) y el alto del cuerpo se estima del largo del torso. Así los
+//     saltos andan igual con una cámara cerca.
 //   · con la caja tocando un costado o el borde de abajo de la imagen (entrando o saliendo de cuadro)
 //     o pisada con la de otra persona (un cruce) no se detecta nada; y cuando cambia de dónde salen
 //     los pies (tobillo ↔ borde de la caja) o los pies se mueven más rápido de lo que puede un cuerpo
@@ -84,6 +87,9 @@ export class DetectorSalto {
   actualizar(t, obs, cfg = {}) {
     const umbral = finito(cfg.umbral, 0.07);
     if (!Number.isFinite(t) || !obs || !(obs.alto > 0.005) || !Number.isFinite(obs.base)) return null;
+    // Sin pies: el tronco hace de "pies" y el alto estimado del cuerpo de "alto".
+    const usaTronco = Number.isFinite(obs.tronco) && obs.escala > 0.02;
+    const altoObs = usaTronco ? obs.escala : obs.alto;
     const hueco = Number.isFinite(this.tUltimo) ? t - this.tUltimo : Infinity;
     if (hueco <= 0) return null;    // el mismo cuadro dos veces: nada que hacer
 
@@ -93,11 +99,12 @@ export class DetectorSalto {
       const d = obs.base - tob;
       if (d > -0.05 && d < 0.5 * obs.alto) this.desfaseTobillo = Number.isFinite(this.desfaseTobillo) ? this.desfaseTobillo + 0.2 * (d - this.desfaseTobillo) : d;
     }
-    const fuente = Number.isFinite(tob) ? 'tobillo' : Number.isFinite(this.desfaseTobillo) ? 'caja+' : 'caja';
-    const pies = fuente === 'tobillo' ? tob : obs.base - (fuente === 'caja+' ? this.desfaseTobillo : 0);
-    // Pasar de "borde de la caja sin corregir" a tobillo (o al revés) mueve los pies varios % del
-    // cuerpo de un cuadro al otro: no es un salto.
-    const cambioFuente = (this.fuente === 'caja') !== (fuente === 'caja') && this.fuente !== '';
+    const fuente = usaTronco ? 'tronco' : Number.isFinite(tob) ? 'tobillo' : Number.isFinite(this.desfaseTobillo) ? 'caja+' : 'caja';
+    const pies = fuente === 'tronco' ? obs.tronco : fuente === 'tobillo' ? tob : obs.base - (fuente === 'caja+' ? this.desfaseTobillo : 0);
+    // Pasar de "borde de la caja sin corregir" a tobillo, o de pies a tronco (o al revés), mueve la
+    // medición de golpe de un cuadro al otro: no es un salto.
+    const clase = f => (f === 'tronco' ? 2 : f === 'caja' ? 1 : 0);
+    const cambioFuente = this.fuente !== '' && clase(this.fuente) !== clase(fuente);
     this.fuente = fuente;
 
     // Un hueco largo (la pista se perdió y volvió): el historial ya no sirve para velocidades, y si
@@ -110,8 +117,8 @@ export class DetectorSalto {
     const dt = Number.isFinite(hueco) ? Math.min(hueco, 0.5) : 0;
     this.tUltimo = t;
 
-    if (!Number.isFinite(this.piso) || !Number.isFinite(this.alto)) this._reasentar(t, pies, obs.alto);
-    else if (cambioFuente && !this.enAire) this._reasentar(t, pies, 0);
+    if (!Number.isFinite(this.piso) || !Number.isFinite(this.alto)) this._reasentar(t, pies, altoObs);
+    else if (cambioFuente && !this.enAire) this._reasentar(t, pies, altoObs);
     // Con la caja cortada por un borde (alguien entrando o saliendo de cuadro, o con los pies fuera
     // de la imagen) o pisada con la de otra persona (un cruce: el modelo mezcla los keypoints de las
     // dos) la medición no es confiable: no se detectan saltos, y cuando vuelve a serlo el piso se toma
@@ -122,7 +129,7 @@ export class DetectorSalto {
       this.enAire = false;
     } else if (this.enBorde) {
       this.enBorde = false;
-      this._reasentar(t, pies, obs.alto);
+      this._reasentar(t, pies, altoObs);
     }
 
     // Un salto de la MEDICIÓN (en un cruce la caja pasó a ser la de la otra persona, un tobillo que
@@ -161,7 +168,7 @@ export class DetectorSalto {
         // En el piso: la línea de piso y el alto del cuerpo siguen (despacio).
         const ap = 1 - Math.exp(-dt / TAU_PISO), aa = 1 - Math.exp(-dt / TAU_ALTO);
         this.piso += ap * (pies - this.piso);
-        this.alto += aa * (obs.alto - this.alto);
+        this.alto += aa * (altoObs - this.alto);
       }
     } else {
       this.elevMax = Math.max(this.elevMax, elev);
@@ -194,6 +201,24 @@ export function tobilloMasBajo(kp) {
     if (kp[3 * k + 2] >= CONF_TOBILLO && !(kp[3 * k + 1] <= y)) y = kp[3 * k + 1];
   }
   return y;
+}
+
+// Tronco para medir saltos sin pies: y de las caderas (o de los hombros si no se ven) y alto del
+// cuerpo estimado (3.2 × torso, o 3.8 × ancho de hombros). aspecto = ancho / alto de la imagen.
+// → { y, escala } o null.
+export function troncoDe(kp, aspecto = 16 / 9) {
+  if (!kp) return null;
+  const media = ks => {
+    let s = 0, n = 0;
+    for (const k of ks) if (kp[3 * k + 2] >= 0.3) { s += kp[3 * k + 1]; n++; }
+    return n ? s / n : NaN;
+  };
+  const caderas = media([11, 12]), hombros = media([5, 6]);
+  let escala = NaN;
+  if (Number.isFinite(caderas) && Number.isFinite(hombros) && caderas - hombros > 0.02) escala = 3.2 * (caderas - hombros);
+  else if (kp[3 * 5 + 2] >= 0.3 && kp[3 * 6 + 2] >= 0.3) escala = 3.8 * Math.abs(kp[3 * 5] - kp[3 * 6]) * aspecto;
+  const y = Number.isFinite(caderas) ? caderas : hombros;
+  return Number.isFinite(y) && escala > 0.02 ? { y, escala } : null;
 }
 
 // Lado del golpe según la x de pantalla (bombo a la izquierda de `division`, salvo `invertir`).

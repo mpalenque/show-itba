@@ -13,14 +13,19 @@
 export const ESCENAS = [
   { id: '0', nombre: 'Negro', tecla: '0', detalle: 'Todo a negro y silencio (previa / pánico)' },
   { id: '1', nombre: 'Horizontal', tecla: '1', detalle: 'Línea blanca y negra que filtra el grave. Sin personas.' },
-  { id: '2', nombre: 'Persona 1', tecla: '2', detalle: 'La primera persona camina y despliega un elemento' },
+  { id: '2', nombre: 'Persona 1', tecla: '2', detalle: 'La primera persona entra (por izquierda o derecha) y despliega un elemento' },
   { id: '3', nombre: 'Persona 2', tecla: '3', detalle: 'La segunda persona cambia el fondo a otro elemento' },
-  { id: '4a', nombre: 'Saltos', tecla: '4', detalle: 'Salto a la izquierda = bombo · a la derecha = snare' },
+  { id: '4a', nombre: 'Saltos', tecla: '4', detalle: 'Al caer de un salto: izquierda = bombo · derecha = snare · flash invertido' },
   { id: '4b', nombre: 'Llamada', tecla: '5', detalle: 'Aparece la llamada; la mano de quien llama = shaker' },
 ];
 export const IDS_ESCENA = ESCENAS.map(e => e.id);
 
+// version: sube cuando cambian valores por defecto que una configuración guardada vieja tiene que
+// soltar (ver migrar más abajo).
+export const VERSION_CONFIG = 2;
+
 export const CONFIG_DEFECTO = {
+  version: VERSION_CONFIG,
   camara: {
     deviceId: '',            // '' = la cámara por defecto
     ancho: 1280, alto: 720, fps: 30,
@@ -35,14 +40,14 @@ export const CONFIG_DEFECTO = {
   },
   costura: {
     desfase: 0.0,            // dónde va la línea respecto de la persona (fracción de pantalla; negativo = atrás)
-    soloAvanza: true,        // la línea nunca retrocede
-    velocidadMax: 0.9,       // anchos de pantalla por segundo (tope de lo que puede saltar)
-    suavizado: 0.15,         // segundos (constante de tiempo con la que sigue a la persona)
-    completarDesde: 0.88,    // cuando la persona pasa de acá, la línea termina sola de cruzar
+    soloAvanza: false,       // true = la línea nunca retrocede; false = va y viene con la persona
+    velocidadMax: 4,         // anchos de pantalla por segundo (tope: casi sin límite)
+    suavizado: 0.05,         // segundos (constante de tiempo con la que sigue a la persona: chico = pegada)
+    completarDesde: 0.92,    // cuando la persona llega a este punto del otro lado, la línea termina sola
     barridoSeg: 5,           // duración del barrido automático (botón de respaldo)
-    // Aspecto de la línea (ver render): ondulación, ancho de la zona desplazada, fuerza del
-    // desplazamiento, brillo de la línea y su grosor.
-    amplitud: 0.03, ancho: 0.09, desplazamiento: 0.05, linea: 1.0, grosor: 1.0,
+    // Aspecto del borde (ver render): ondulación, ancho de la zona donde los dos contenidos se funden,
+    // fuerza del desplazamiento, cuánto se mezclan (fusión), intensidad de la línea fina y su grosor.
+    amplitud: 0.03, ancho: 0.14, desplazamiento: 0.09, fusion: 0.7, linea: 0.8, grosor: 0.8,
   },
   escenas: {
     e2: { elemento: 0 },     // qué elemento despliega la persona 1
@@ -73,7 +78,9 @@ export const CONFIG_DEFECTO = {
     activo: true,
     en4b: true,              // los saltos siguen sonando durante la llamada
     umbral: 0.07,            // cuánto se elevan los pies, en fracción del alto del cuerpo
-    disparo: 'despegue',     // 'despegue' (al subir) | 'caida' (al aterrizar)
+    disparo: 'caida',        // 'caida' (suena al aterrizar) | 'despegue' (al subir)
+    flashMs: 90,             // flash invertido de la pantalla con cada golpe (ms; 0 = sin flash)
+    ranura: false,           // además, abrir una ranura con otro elemento (el efecto anterior)
     enfriamiento: 0.3,       // segundos mínimos entre dos golpes de la misma persona
     division: 0.5,           // x de pantalla que separa bombo (izquierda) de snare (derecha)
     invertir: false,         // true = bombo a la derecha, snare a la izquierda
@@ -126,7 +133,24 @@ export function mezclar(base, cambios) {
 // sólo las claves que existen en los valores por defecto (así un archivo viejo no mete basura). Los
 // valores de tipo equivocado se descartan.
 export function normalizar(guardado) {
-  return podar(CONFIG_DEFECTO, mezclar(CONFIG_DEFECTO, guardado));
+  return podar(CONFIG_DEFECTO, mezclar(CONFIG_DEFECTO, migrar(guardado)));
+}
+
+// Una configuración guardada con una versión vieja suelta los valores cuyo comportamiento cambió (y
+// toma los nuevos por defecto); el resto de los ajustes se conserva.
+function migrar(guardado) {
+  if (!esObjeto(guardado)) return guardado;
+  const v = Number.isFinite(guardado.version) ? guardado.version : 1;
+  if (v >= VERSION_CONFIG) return guardado;
+  const g = clonar(guardado);
+  if (v < 2) {
+    // 2026-12-12: la línea va y viene con la persona (antes sólo avanzaba), más pegada; borde que funde
+    // los contenidos; los saltos suenan al caer.
+    if (esObjeto(g.costura)) for (const k of ['soloAvanza', 'velocidadMax', 'suavizado', 'completarDesde', 'ancho', 'desplazamiento', 'linea', 'grosor']) delete g.costura[k];
+    if (esObjeto(g.saltos)) delete g.saltos.disparo;
+  }
+  g.version = VERSION_CONFIG;
+  return g;
 }
 
 function podar(def, val) {

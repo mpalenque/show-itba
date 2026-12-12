@@ -1,16 +1,20 @@
 // LA COMPOSICIÓN: un solo pase a resolución completa que arma el cuadro final.
 //
-//   1. Geometría: dónde caen la costura, los bordes de las ranuras de los golpes y los bordes de la
-//      ventana de la llamada (todos son "costuras": un borde vertical que ondula con el ruido). De
-//      ahí sale cuánto desplazamiento líquido y cuánta separación cromática hay en este píxel.
+//   1. Geometría: dónde caen la costura, los bordes de las ranuras de los golpes (si están activadas)
+//      y los bordes de la ventana de la llamada (todos son bordes verticales que ondulan con el ruido).
+//      De ahí sale cuánto desplazamiento líquido hay en este píxel.
 //   2. Muestreo: de arriba hacia abajo (golpe más nuevo → más viejo → nuevo/base) con la uv
-//      desplazada; cada capa tapa lo que tiene abajo según su cobertura (con antialias de 1 px).
-//   3. Líneas: sombra sutil (para que se lean sobre fondos claros) + halo + núcleo blanco nítido.
-//   4. Llamada: el video adentro de la ventana y sus dos bordes-costura encima.
-//   5. Final: destello global, viñeta muy suave, grano, fundido a negro y dither.
+//      desplazada. En la costura los dos contenidos se FUNDEN: el borde entre ellos se deshace en
+//      lenguas de uno metidas en el otro (un umbral movido por ruido que avanza), y los dos se
+//      deforman con un campo líquido cerca del borde.
+//   3. Línea: una línea fina y nítida a lo largo del borde (sin halo, sin sombra: nada de brillos).
+//   4. Llamada: el video adentro de la ventana y sus dos bordes nítidos encima.
+//   5. Final: flash invertido (el golpe de un salto: un solo cuadro de "estrobo"), grano, fundido a
+//      negro y dither.
 //
 // Convenciones: uv con y hacia ARRIBA. Las capas se identifican con un entero: -1 negro,
-// 0 horizontal, 1..4 = e0..e3 (unidades de textura uC0..uC4).
+// 0 horizontal, 1..4 = e0..e3 (unidades de textura uC0..uC4). uCLado: +1 = lo nuevo está a la
+// IZQUIERDA del borde (la persona entró por la izquierda), −1 = a la DERECHA.
 import { CABECERA, RUIDO } from './comun.js';
 
 export const FS_COMPOSICION = /* glsl */ `${CABECERA}
@@ -25,23 +29,23 @@ uniform float uGan[5];      // ganancia de cada capa (energía de imágenes y vi
 uniform int uBase, uNuevo;
 
 // Costura
-uniform float uCOn, uCx, uCAmp, uCAncho, uCDesp, uCLinea, uCGros, uCVel;
+uniform float uCOn, uCx, uCAmp, uCAncho, uCDesp, uCLinea, uCGros, uCVel, uCLado, uCFusion;
 
-// Golpes, del más nuevo al más viejo
+// Golpes (ranuras, opcionales), del más nuevo al más viejo
 uniform int uNG;
 uniform vec4 uGA[6];        // x, mitad del ancho, intensidad de línea, desplazamiento
-uniform vec4 uGB[6];        // semilla, destello, snare (0|1), capa
+uniform vec4 uGB[6];        // semilla, (sin uso), snare (0|1), capa
 uniform float uGAmp;
 
 // Llamada
 uniform float uLOn;
 uniform vec4 uLRect;        // x0, y0, x1, y1 en uv (y0 abajo)
-uniform float uLAbre, uLLinea, uLHalo, uLDesp, uLVideo, uLEspejo, uLSombra;
+uniform float uLAbre, uLLinea, uLDesp, uLVideo, uLEspejo;
 uniform vec4 uLRec;         // recorte: izq, der, arriba, abajo
 uniform sampler2D uLTex;
 
 // Final
-uniform float uZoom, uDestello, uGrano, uFundido, uSemilla;
+uniform float uZoom, uDestello, uInvertir, uGrano, uFundido, uSemilla;
 
 ${RUIDO}
 
@@ -61,16 +65,7 @@ vec3 capa(int id, vec2 uv) {
   return c * uGan[id];
 }
 
-// Con separación cromática horizontal (perpendicular a las líneas, que son verticales).
-vec3 capaCroma(int id, vec2 uv, float cr) {
-  if (id < 0) return vec3(0.0);
-  if (cr < 0.0003) return capa(id, uv);
-  vec2 o = vec2(cr, cr * 0.15);
-  return vec3(capa(id, uv + o).r, capa(id, uv).g, capa(id, uv - o).b);
-}
-
 // Borde orgánico: corrimiento en x (en unidades de amplitud, ~[-1, 1]) y su derivada respecto de y.
-// Una ondulación lenta y grande + algo más fino + un temblor chico.
 vec2 curva(float y, float s) {
   vec3 a = ruidoD(vec2(y * 1.55 + s * 3.1, uT * 0.12 + s));
   vec3 b = ruidoD(vec2(y * 4.3 - s * 1.7, uT * 0.29 + 11.0 + s * 0.7));
@@ -80,18 +75,15 @@ vec2 curva(float y, float s) {
   return vec2(v, d);
 }
 
-// Medio grosor del núcleo en px: 1..2 px a 1080 (núcleo de 2–4 px) × grosor, varía a lo largo de y.
+// Medio grosor de la línea en px: fina (≈ 1–1.5 px a 1080 × grosor), varía apenas a lo largo de y.
 float medioGrosor(float y, float s, float g) {
   float gv = ruido(vec2(y * 4.0 + s * 1.3, uT * 0.4 + s)) * 0.75 + ruido(vec2(y * 13.0 - s, uT * 0.9)) * 0.25;
-  return max(0.55, g * (1.5 + 0.65 * gv) * uRes.y / 1080.0);
+  return max(0.5, g * (1.1 + 0.4 * gv) * uRes.y / 1080.0);
 }
 
-// (núcleo, halo) de una línea a distancia d px con medio grosor w px.
-vec2 linea(float d, float w) {
-  float a = abs(d);
-  float nucleo = 1.0 - smoothstep(w - 0.6, w + 0.6, a);
-  float halo = exp(-a / (w * 2.6 + 2.0)) * 0.6 + exp(-pow(a / (uRes.y * 0.024), 2.0)) * 0.30;
-  return vec2(nucleo, halo);
+// Núcleo nítido de una línea a distancia d px con medio grosor w px (sin halo).
+float linea(float d, float w) {
+  return 1.0 - smoothstep(w - 0.6, w + 0.6, abs(d));
 }
 
 // Campo de desplazamiento líquido: rotor (curl) de un ruido → remolinos sin fuentes ni sumideros,
@@ -106,44 +98,48 @@ vec2 campo(vec2 uv) {
 
 void main() {
   vec2 uv0 = gl_FragCoord.xy / uRes;
-  // Punch del bombo: todo el cuadro se acerca un poco y vuelve.
   vec2 uv = 0.5 + (uv0 - 0.5) / (1.0 + uZoom);
   gX = dFdx(uv); gY = dFdy(uv);
   float pxX = uRes.x * (1.0 + uZoom), pxY = uRes.y * (1.0 + uZoom);
   float aspPx = pxX / pxY;
 
   float fuerzaD = 0.0;      // desplazamiento total que pide este píxel
-  float estira = 0.0;       // corrimiento en x hacia la línea más cercana (lente líquida)
-  float croma = 0.0;
+  float estira = 0.0;       // corrimiento en x hacia el borde (lente líquida)
   float arrastre = 0.0;
-  float nucleo = 0.0, halo = 0.0, sombra = 0.0;
+  float nucleo = 0.0;
 
-  // ── 1a. Costura ──
+  // ── 1a. Costura: el borde entre lo nuevo y lo de antes ──
   float covN = 0.0;
   if (uCOn > 0.5) {
     float dx0 = uv.x - uCx;
-    float alcance = uCAmp * 1.3 + uCAncho * 1.9 + 0.05;
+    float w = max(uCAncho, 0.002);
+    float alcance = uCAmp * 1.3 + w * (1.2 + uCFusion) + 0.04;
     if (abs(dx0) > alcance) {
-      covN = dx0 < 0.0 ? 1.0 : 0.0;
+      covN = dx0 * uCLado < 0.0 ? 1.0 : 0.0;
     } else {
       vec2 c = curva(uv.y, 0.0);
-      float dx = uv.x - (uCx + uCAmp * c.x);
+      float dx = uv.x - (uCx + uCAmp * c.x);                  // al borde, en uv
       float m = uCAmp * c.y * aspPx;
-      float d = dx * pxX * inversesqrt(1.0 + m * m);
-      covN = 1.0 - smoothstep(-0.7, 0.7, d);
-      float caida = exp(-pow(dx / max(uCAncho, 0.002), 2.0) * 2.2);
-      fuerzaD += caida * uCDesp;
-      croma += caida * uCDesp;
-      arrastre += caida * uCVel;
-      estira += dx * caida * min(uCDesp * 7.0, 0.6);
-      vec2 l = linea(d, medioGrosor(uv.y, 0.0, uCGros)) * uCLinea;
-      nucleo = max(nucleo, l.x);
-      halo += l.y;
-      sombra += exp(-abs(d) / (uRes.y * 0.006 + 4.0)) * uCLinea;
+      float d = dx * pxX * inversesqrt(1.0 + m * m);          // al borde, en px
+      // Fusión: el umbral entre los dos contenidos se mueve con un ruido que avanza: lenguas de uno
+      // se meten en el otro y se deshacen. Lejos del borde (más de ~w) no hay mezcla.
+      vec2 q = vec2(uv.x * uAsp, uv.y) * 6.0;
+      float n = ruido(q + vec2(uT * 0.45, -uT * 0.33)) * 0.6
+              + ruido(q * 2.4 + vec2(-uT * 0.7, uT * 0.5) + 13.0) * 0.3
+              + ruido(q * 5.3 + vec2(uT * 1.1, 4.0)) * 0.1;
+      float s = (dx * uCLado) / w;                            // > 0: lado de lo de antes (en anchos)
+      float f = s + n * 0.9 * uCFusion;
+      float paso = max(0.7 / (w * pxX), 0.22 * uCFusion);     // sin fusión: 1 px nítido
+      covN = 1.0 - smoothstep(-paso, paso, f);
+      float banda = exp(-s * s * 1.4);                         // 1 en el borde, ~0 a un ancho
+      fuerzaD += banda * uCDesp;
+      arrastre += banda * uCVel;
+      estira += dx * banda * min(uCDesp * 6.0, 0.6);
+      nucleo = max(nucleo, linea(d, medioGrosor(uv.y, 0.0, uCGros)) * uCLinea);
     }
   }
 
-  // ── 1b. Golpes: ranuras verticales ──
+  // ── 1b. Golpes: ranuras verticales (opcionales) ──
   float covG[6];
   for (int i = 0; i < 6; i++) covG[i] = 0.0;
   for (int i = 0; i < 6; i++) {
@@ -159,32 +155,23 @@ void main() {
     float dr = (xr - uv.x) * pxX * inversesqrt(1.0 + mr * mr);
     covG[i] = smoothstep(-0.7, 0.7, dl) * smoothstep(-0.7, 0.7, dr);
     float w = medioGrosor(uv.y, b.x, uCGros);
-    vec2 l1 = linea(dl, w), l2 = linea(dr, w);
-    nucleo = max(nucleo, max(l1.x, l2.x) * a.z);
-    halo += max(l1.y, l2.y) * a.z;
-    sombra += exp(-min(abs(dl), abs(dr)) / (uRes.y * 0.006 + 4.0)) * a.z;
+    nucleo = max(nucleo, max(linea(dl, w), linea(dr, w)) * a.z);
     float dist = min(abs(uv.x - xl), abs(uv.x - xr));
     float caida = max(exp(-pow(dist / max(uCAncho * 0.6, 0.015), 2.0) * 2.2), covG[i] * 0.5);
     fuerzaD += caida * a.w;
-    croma += caida * a.w * (1.0 + b.z * 1.5);
   }
 
   // ── 1c. Llamada: la ventana y sus dos bordes ──
   float covL = 0.0;
-  vec2 lineaL = vec2(0.0);
-  float sombraL = 0.0;
+  float lineaL = 0.0;
   if (uLOn > 0.5) {
     float hw = (uLRect.z - uLRect.x) * 0.5;
     float hv = hw * uLAbre;
     float dyIn = min(uv.y - uLRect.y, uLRect.w - uv.y) * pxY;    // > 0 adentro (px)
     float covY = smoothstep(-0.7, 0.7, dyIn);
     float dxc = uv.x - 0.5;
-    // Sombra suave alrededor de la ventana abierta (la despega del fondo).
-    vec2 fuera = max(vec2(abs(dxc) - hv, -dyIn / pxY), 0.0);
-    sombraL = uLSombra * exp(-length(fuera * vec2(aspPx, 1.0)) / 0.025) * step(0.0005, uLAbre);
     if (abs(dxc) < hv + 0.06 && dyIn > -0.06 * pxY) {
       // Con la ventana cerrada los dos bordes comparten la misma ondulación: es UNA línea (ring).
-      // Al abrir, cada borde suma su propia ondulación hacia adentro.
       float sep = smoothstep(0.0, 0.08, uLAbre);
       vec2 cc = curva(uv.y, 31.0), c1 = curva(uv.y, 47.0), c2 = curva(uv.y, 59.0);
       const float ampC = 0.005, ampB = 0.004;
@@ -195,27 +182,21 @@ void main() {
       float dl = (uv.x - xl) * pxX * inversesqrt(1.0 + ml * ml);
       float dr = (xr - uv.x) * pxX * inversesqrt(1.0 + mr * mr);
       covL = smoothstep(-0.7, 0.7, dl) * smoothstep(-0.7, 0.7, dr) * covY * step(0.0005, uLAbre);
-      // Bordes del alto de la ventana; las puntas se apagan un poco más allá.
       float puntas = smoothstep(-0.03 * pxY, 0.0, dyIn);
-      float w = medioGrosor(uv.y, 31.0, 1.0) * (1.0 + 0.5 * uLHalo);
-      vec2 l1 = linea(dl, w), l2 = linea(dr, w);
-      lineaL = vec2(max(l1.x, l2.x) * uLLinea, max(l1.y, l2.y) * uLHalo) * puntas;
+      float w = medioGrosor(uv.y, 31.0, 1.0);
+      lineaL = max(linea(dl, w), linea(dr, w)) * uLLinea * puntas;
       float dist = min(abs(uv.x - xl), abs(uv.x - xr));
-      float caida = exp(-pow(dist / 0.03, 2.0) * 2.2) * puntas;
-      fuerzaD += caida * uLDesp;
-      croma += caida * uLDesp;
+      fuerzaD += exp(-pow(dist / 0.03, 2.0) * 2.2) * puntas * uLDesp;
     }
   }
 
   // ── 2. Muestreo con desplazamiento ──
-  // Si la ventana de la llamada tapa este píxel por completo, el fondo no se calcula.
   bool tapado = covL >= 0.999;
   vec2 D = vec2(0.0);
   if (fuerzaD > 0.00005 && !tapado) D = campo(uv) * fuerzaD * vec2(1.0 / uAsp, 1.0);
   D.x -= clamp(arrastre * 0.025, -0.02, 0.02) + estira;
-  D = clamp(D, -0.04, 0.04);                 // Render calcula las franjas a generar con este tope
+  D = clamp(D, -0.08, 0.08);                 // Render calcula las franjas a generar con este tope
   vec2 uvd = uv + D;
-  float cr = min(croma, 0.15) * 0.075;
 
   vec3 col = vec3(0.0);
   float resto = tapado ? 0.0 : 1.0;
@@ -223,31 +204,19 @@ void main() {
     if (i >= uNG) break;
     float cov = covG[i];
     if (cov <= 0.0 || resto <= 0.0) continue;
-    vec4 b = uGB[i];
-    vec3 c = capaCroma(int(b.w + 0.5), uvd, cr * (1.0 + b.z));
-    if (b.y > 0.001) {
-      // Bombo: un brillo redondo y cálido. Snare: un chispazo seco, granulado.
-      float gr = hash13(vec3(gl_FragCoord.xy, uSemilla * 7.0 + float(i)));
-      vec3 bombo = vec3(1.0, 0.95, 0.88) * 0.42;
-      vec3 snare = vec3(0.15 + 1.25 * gr * gr * gr);
-      c += b.y * mix(bombo, snare, b.z);
-    }
-    col += resto * cov * c;
+    col += resto * cov * capa(int(uGB[i].w + 0.5), uvd);
     resto *= 1.0 - cov;
   }
   if (resto > 0.0) {
-    if (covN > 0.0) col += resto * covN * capaCroma(uNuevo, uvd, cr);
-    if (covN < 1.0) col += resto * (1.0 - covN) * capaCroma(uBase, uvd, cr);
+    if (covN > 0.0) col += resto * covN * capa(uNuevo, uvd);
+    if (covN < 1.0) col += resto * (1.0 - covN) * capa(uBase, uvd);
   }
 
-  // ── 3. Líneas de la costura y de los golpes ──
-  col *= 1.0 - clamp(sombra, 0.0, 1.0) * 0.30;
-  col += vec3(0.90, 0.94, 1.0) * clamp(halo, 0.0, 2.0) * 0.5;
+  // ── 3. Línea fina del borde (nítida, sin halo) ──
   col = mix(col, vec3(1.0), clamp(nucleo, 0.0, 1.0));
 
   // ── 4. Llamada ──
   if (uLOn > 0.5) {
-    col *= 1.0 - sombraL;
     if (covL > 0.0) {
       vec3 v = vec3(0.0);
       if (uLVideo > 0.5) {
@@ -260,17 +229,16 @@ void main() {
       }
       col = mix(col, v, covL);
     }
-    col += vec3(0.90, 0.94, 1.0) * lineaL.y * 0.5;
-    col = mix(col, vec3(1.0), clamp(lineaL.x, 0.0, 1.0));
+    col = mix(col, vec3(1.0), clamp(lineaL, 0.0, 1.0));
   }
 
   // ── 5. Final ──
   col += (vec3(1.0) - col) * uDestello * 0.9;
-  vec2 q = (uv0 - 0.5) * vec2(uAsp / 1.78, 1.0);
-  col *= 1.0 - 0.16 * smoothstep(0.35, 0.95, length(q) * 1.25);
+  // Flash invertido: el golpe de un salto (un instante de negativo, como un estrobo de un disparo).
+  col = mix(col, vec3(1.0) - clamp(col, 0.0, 1.0), clamp(uInvertir, 0.0, 1.0));
   float luma = dot(col, vec3(0.299, 0.587, 0.114));
   float g = hash13(vec3(gl_FragCoord.xy, uSemilla)) - 0.5;
-  // Más en los medios tonos (como el grano de película); casi nada en el negro.
+  // Grano: más en los medios tonos (como el de película); casi nada en el negro.
   col += g * uGrano * smoothstep(0.0, 0.25, luma) * (1.0 - 0.45 * smoothstep(0.6, 1.0, luma));
   col = clamp(col, 0.0, 1.0) * (1.0 - uFundido);
   // Dither de medio escalón contra las bandas de los degradés oscuros (no en el negro puro).
