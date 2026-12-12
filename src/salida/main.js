@@ -187,7 +187,7 @@ function pintarHud(show, enlace, fps) {
     `audio: ${ok(s.audio.estado === 'running', s.audio.estado, `${s.audio.estado} — hacé click acá para activarlo`)}${s.audio.error ? ` · ${s.audio.error}` : ''}`,
     `cámara: ${ok(c.camara === 'ok', 'ok', c.camaraError ?? c.camara ?? '…')} · modelo: ${ok(c.modelo === 'ok', `${c.backend ?? ''} ${(c.ms ?? 0).toFixed?.(1) ?? c.ms} ms · ${(c.fps ?? 0).toFixed?.(0) ?? c.fps} fps`, c.modeloError ?? c.modelo ?? '…')} · personas: <b>${s.personas}</b>`,
     `línea: x ${s.costura.x.toFixed(2)} · ${s.costura.modo}${s.costura.caminante != null ? ` · sigue a #${s.costura.caminante}` : ''} · capas ${s.base}${s.nuevo ? ` ← ${s.nuevo}` : ''}`,
-    `llamada: ${ok(ll.conectada, `${ll.fuente} ${ll.ancho}×${ll.alto}`, `${ll.fuente ?? ''} ${ll.detalle ?? 'sin video'}`)}${ll.abierta ? ' · ABIERTA' : ''}${ll.ring ? ' · RING' : ''} · manos: ${s.manos.modelo ?? '…'} (${s.manos.n})`,
+    `llamada: ${ok(ll.conectada, `${ll.fuente} ${ll.ancho}×${ll.alto}`, ll.detalle ?? `${ll.fuente ?? ''} sin video`)}${ll.abierta ? ' · ABIERTA' : ''}${ll.ring ? ' · RING' : ''} · manos: ${s.manos.modelo ?? '…'} (${s.manos.n})`,
     '<span class="tenue">[H] panel  [F] pantalla completa  [0-5] escenas  [B/N/M] bombo/snare/shaker  [R] ring  [A] atender  [C] colgar  [ESPACIO] barrido</span>',
   ].join('\n');
 }

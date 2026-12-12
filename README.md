@@ -15,9 +15,13 @@ extendido) y la **botonera** en la pantalla de la Mac. Si el servidor ya estaba 
 salida abierta, abre sólo la botonera. Si no encuentra el proyector, lo avisa en la Terminal.
 
 La primera vez, desde Terminal: `./"ABRIR ITBA.command" --preparar` (ventanas comunes) para aceptar el
-permiso de **cámara** en la salida. Para capturar la llamada, macOS además pide permiso de
-**Grabación de pantalla** para Chrome (Ajustes del Sistema › Privacidad y seguridad › Grabación de
-pantalla y audio del sistema) y hay que reabrir Chrome.
+permiso de **cámara** en la salida (macOS también le pide permiso de cámara a Chrome la primera vez:
+Ajustes del Sistema › Privacidad y seguridad › Cámara). Para capturar la llamada, macOS además pide
+permiso de **Grabación de pantalla** para Chrome (Ajustes del Sistema › Privacidad y seguridad ›
+Grabación de pantalla y audio del sistema) y hay que reabrir Chrome.
+
+El proyector tiene que estar como **pantalla extendida**, no duplicada: Ajustes del Sistema ›
+Pantallas › (el proyector) › Usar como: Pantalla extendida.
 
 A mano:
 
@@ -68,10 +72,15 @@ video limpio, a pantalla completa, sin la interfaz de una videollamada).
 
 1. Elegí un nombre difícil de adivinar para la sala, por ejemplo `itba-7k2q`.
 2. Quien llama abre en su teléfono o compu: `https://vdo.ninja/?push=itba-7k2q` y acepta la cámara.
-3. En la Mac del show abrí en Chrome: `https://vdo.ninja/?view=itba-7k2q&cleanoutput` (se ve sólo el video).
-   La voz de quien llama sale por el audio de esa ventana.
+3. En la Mac del show, **en el mismo Chrome de la botonera** (⌘N para una ventana nueva), abrí
+   `https://vdo.ninja/?view=itba-7k2q&cleanoutput` (se ve sólo el video). No minimices esa ventana.
+   La voz de quien llama sale por **la salida de audio del sistema** (no por la que elegiste en el
+   panel AUDIO): para que se escuche en sala, poné como salida del sistema la interfaz que va al PA
+   (Ajustes del Sistema › Sonido), o elegí la salida en VDO.Ninja.
 4. En la botonera, panel LLAMADA, fuente **Ventana capturada** → **CAPTURAR VENTANA DE LA LLAMADA** →
-   elegí esa ventana o pestaña. El video llega a la salida (sin internet de por medio: es local).
+   elegí la **pestaña** de VDO.Ninja. El video llega a la salida (sin internet de por medio: es local).
+   **No cierres ni recargues la botonera con la llamada al aire**: la captura vive en ella. Si pasa,
+   reabrí la botonera, volvé a capturar y tocá 4B.
 5. En vivo: **RING** (opcional: suena el tono de llamada entrante y late una línea en el centro) →
    **ATENDER** (o el botón 4B): la ventana se abre.
 
@@ -94,6 +103,8 @@ MediaPipe Pose porque detecta varias personas de cuerpo entero a distancia, de p
 (MediaPipe Pose está pensado para una persona cerca de la cámara). Hay dos modelos: **n** (rápido,
 el de siempre) y **s** (más preciso, si la Mac va sobrada).
 
+- Elegí la cámara del escenario en el panel CÁMARA › Calibración y detección › Cámara (la "por
+  defecto" puede ser la de la MacBook o un iPhone con Cámara de Continuidad).
 - Cámara de frente al escenario (del lado del público), a ~1–1,5 m de altura, que vea a las dos
   personas **de cuerpo entero, con los pies** (sin pies no hay saltos). Que también vea la pantalla
   de fondo no molesta.
@@ -109,7 +120,7 @@ el de siempre) y **s** (más preciso, si la Mac va sobrada).
 
 Hasta que lleguen las imágenes o videos, hay 4 visuales generados: **Fuego, Agua, Tierra y Aire**.
 Para usar los tuyos: copiá los archivos a **`itba/public/elementos/`** (jpg, png, webp, mp4, webm,
-mov) y elegilos en el panel ELEMENTOS de la botonera (botón refrescar). Cubren toda la pantalla. En
+mov) y elegilos en el panel ELEMENTOS de la botonera (botón ↻ ACTUALIZAR LISTA). Cubren toda la pantalla. En
 el panel LÍNEA elegís qué elemento despliega cada persona y en SALTOS cuál asoma con cada golpe.
 
 ## Sonido
@@ -133,8 +144,9 @@ dentro del navegador.
 - Abrí la **salida** (`https://mpalenque.github.io/show-itba/`) y la **botonera**
   (`https://mpalenque.github.io/show-itba/control.html`) en **el mismo Chrome, mismo perfil** (dos
   ventanas). Desde otro equipo, otro perfil, una ventana de incógnito u otro navegador no se ven.
-- Hacé **un click en la ventana de la salida** para que arranque el sonido (Chrome lo exige; el
-  lanzador local lo evita con un ajuste).
+- En la salida: aceptá el permiso de **cámara**, llevá la ventana al proyector, **F** para pantalla
+  completa y **H** para esconder el panel de estado. Hacé **un click en la ventana de la salida**
+  para que arranque el sonido (Chrome lo exige; el lanzador local lo evita con un ajuste).
 - Los elementos se suben con **＋ CARGAR ARCHIVO** (panel ELEMENTOS): quedan guardados en ese
   navegador. También se pueden subir al repo en `public/elementos/` (hasta 100 MB por archivo).
 - La configuración queda guardada en ese navegador.
@@ -162,6 +174,13 @@ Al crear el repo hay que activar Pages una vez: Settings › Pages › Source: *
 
 Todo lo que se ajusta en la botonera se guarda en `itba/config.local.json` (sobrevive a recargar y
 reiniciar). Para volver a los valores de fábrica: panel SISTEMA, o borrar ese archivo.
+
+## Licencias de terceros
+
+- **YOLO11-pose** (Ultralytics), los modelos de `public/modelos/yolo11*-pose.onnx`: AGPL-3.0. Un uso
+  comercial o en un proyecto cerrado necesita la licencia de Ultralytics.
+- **MediaPipe Hands** (Google), `public/modelos/hand_landmarker.task` y tasks-vision: Apache-2.0.
+- **ONNX Runtime Web** (Microsoft): MIT.
 
 ## Cómo está hecho
 

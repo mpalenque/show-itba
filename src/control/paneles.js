@@ -144,7 +144,8 @@ export function cabecera(ctx) {
     else if (est === 'suspended') P.audio.set('error', 'BLOQUEADO', 'hacé click en la ventana de la salida o tocá ACTIVAR');
     else if (est === 'closed') P.audio.set('error', 'CERRADO', au.error ?? '');
     else P.audio.set('alerta', 'SIN INICIAR', au?.error ?? '');
-    activar.hidden = !(e && (est === 'suspended' || est === 'sin-iniciar'));
+    // Sin servidor, ACTIVAR no puede destrabar el audio (Chrome exige el click en la ventana de la salida).
+    activar.hidden = SIN_SERVIDOR || !(e && (est === 'suspended' || est === 'sin-iniciar'));
 
     // Cámara
     const c = e?.camara;
@@ -560,9 +561,10 @@ export function panelLlamada(ctx) {
       ], { clave: 'llamada-encuadre' }),
       h('div', { class: 'ayuda' },
         h('b', {}, 'Recomendado: VDO.Ninja. '),
-        'Quien llama abre ', h('code', {}, 'vdo.ninja/?push=itba'), ' en el teléfono; en la Mac abrí ',
-        h('code', {}, 'vdo.ninja/?view=itba&cleanoutput'), ' en una ventana de Chrome y capturala. ',
-        'También sirve una pestaña de Meet/Zoom/FaceTime.'),
+        'Elegí un nombre de sala difícil (p. ej. itba-7k2q). Quien llama abre ', h('code', {}, 'vdo.ninja/?push=itba-7k2q'),
+        ' en el teléfono; en la Mac, en ESTE Chrome (⌘N), abrí ', h('code', {}, 'vdo.ninja/?view=itba-7k2q&cleanoutput'),
+        ', capturá esa PESTAÑA y no minimices la ventana. No cierres la botonera con la llamada al aire. ',
+        'También sirve una pestaña de Meet/Zoom/FaceTime (sacá la interfaz con el Recorte).'),
     ],
   });
 

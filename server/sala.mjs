@@ -29,7 +29,7 @@ const DESDE_SALIDA = new Set(['estado', 'vision', 'miniatura', 'miniatura-llamad
 const EXT_ELEMENTO = /\.(jpe?g|png|webp|gif|avif|mp4|webm|mov|m4v)$/i;
 const EXT_AUDIO = /\.(wav|mp3|ogg|m4a|aac|flac)$/i;
 
-export function crearSala({ puerto = 5190, log = console.log } = {}) {
+export function crearSala({ puerto = 5190, log = console.log, cerrarOtros = false } = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024, perMessageDeflate: false });
   let config = cargarConfig(log);
   let ultimoEstado = null;       // la última foto de estado de la salida
@@ -160,7 +160,14 @@ export function crearSala({ puerto = 5190, log = console.log } = {}) {
   }, 5000);
 
   const upgrade = (req, socket, head) => {
-    if (new URL(req.url, 'http://sala').pathname !== '/ws') return;
+    if (new URL(req.url, 'http://sala').pathname !== '/ws') {
+      // Modo show (WebSocket de Vite apagado): el cliente de Vite que igual viene en las páginas
+      // intenta conectarse y nadie le contesta. Ese intento colgado ocupa el único handshake que
+      // Chrome permite a la vez por servidor, y el /ws de la sala queda esperando ~4 min. Se cierra
+      // al instante: el cliente de Vite se rinde (sin recargar nada) y la sala conecta enseguida.
+      if (cerrarOtros) socket.destroy();
+      return;
+    }
     wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
   };
 
@@ -214,10 +221,10 @@ export function salaPlugin({ puerto = 5190 } = {}) {
   let sala = null;
   const enganchar = server => {
     if (!server.httpServer) return;
-    sala = crearSala({ puerto });
-    server.httpServer.on('upgrade', sala.upgrade);
     // GET /sala/estado → { salidas, controles, show } (show = servidor en modo show, sin recarga automática).
     const modoShow = server.config?.server?.ws === false;
+    sala = crearSala({ puerto, cerrarOtros: modoShow });
+    server.httpServer.on('upgrade', sala.upgrade);
     server.middlewares.use('/sala/estado', (req, res) => {
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('Cache-Control', 'no-store');
