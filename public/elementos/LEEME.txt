@@ -1,0 +1,3 @@
+Imágenes o videos de los 4 elementos (jpg, png, webp, mp4, webm, mov).
+Se eligen en la botonera, panel ELEMENTOS. Cubren toda la pantalla.
+En GitHub Pages también se pueden cargar desde la botonera con "+ CARGAR ARCHIVO" (quedan en el navegador).

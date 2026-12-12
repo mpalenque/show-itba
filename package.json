@@ -1,0 +1,23 @@
+{
+  "name": "itba-show",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "postinstall": "node scripts/vendor.mjs",
+    "vendor": "node scripts/vendor.mjs",
+    "dev": "vite --host --port 5190 --strictPort",
+    "show": "vite --config vite.show.config.js --host --port 5190 --strictPort",
+    "build": "vite build",
+    "build:pages": "VITE_SIN_SERVIDOR=1 vite build",
+    "start": "vite build && vite preview --host --port 5190 --strictPort",
+    "probar": "node tools/probar.mjs"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.2.3",
+    "onnxruntime-web": "1.31.1"
+  },
+  "devDependencies": {
+    "vite": "^6.3.1",
+    "ws": "^8.18.0"
+  }
+}

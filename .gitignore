@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.DS_Store
+__pycache__/
+
+# Se copian solos de node_modules al instalar (scripts/vendor.mjs)
+public/vendor/
+
+# Configuración guardada por la botonera en esta compu
+config.local.json
+config.local.json.*
+
+# Medios y capturas de las pruebas (pesados: se regeneran con tools/*)
+tools/medios/
+pruebas/medios/
+capturas/
+.yolo/

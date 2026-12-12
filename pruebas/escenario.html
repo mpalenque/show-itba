@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<!-- Las rutas públicas (vendor/, modelos/) se arman con document.baseURI, como en la salida real que
+     está en la raíz: esta página vive en /pruebas/, así que la base es la raíz. -->
+<base href="../">
+<link rel="icon" href="data:,">
+<title>prueba · visión del escenario</title>
+<style>
+  html, body { margin: 0; background: #111; color: #ddd; font: 13px/1.35 ui-monospace, Menlo, monospace; }
+  #todo { display: flex; gap: 10px; padding: 8px; }
+  canvas { background: #000; width: 1280px; height: 720px; display: block; }
+  #panel { width: 280px; white-space: pre-wrap; }
+  #panel b { color: #fff; }
+  .ok { color: #7f7; } .mal { color: #f77; } .medio { color: #fd6; }
+</style>
+</head>
+<body>
+<div id="todo">
+  <canvas id="lienzo" width="1280" height="720"></canvas>
+  <div id="panel">…</div>
+</div>
+<script type="module" src="pruebas/escenario.js"></script>
+</body>
+</html>

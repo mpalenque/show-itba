@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<!-- base en la raíz: así las rutas relativas (elementos/…, pruebas/medios/…) resuelven igual que en index.html -->
+<base href="/">
+<title>prueba del render</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 8px; top: 6px; color: #8f8; font: 12px ui-monospace, monospace; white-space: pre; pointer-events: none; text-shadow: 0 0 3px #000; }
+  body.limpio #hud { display: none; }
+</style>
+</head>
+<body class="limpio">
+<canvas id="lienzo"></canvas>
+<div id="hud"></div>
+<script type="module" src="pruebas/render.js"></script>
+</body>
+</html>

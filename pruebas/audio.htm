@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Prueba · audio</title>
+<style>
+  body { background: #111; color: #ddd; font: 13px/1.4 ui-monospace, Menlo, monospace; margin: 16px; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  button { font: inherit; margin: 2px; padding: 6px 10px; background: #222; color: #eee; border: 1px solid #444; border-radius: 4px; }
+  #log { white-space: pre-wrap; margin-top: 10px; }
+  .ok { color: #7c7; } .mal { color: #e66; }
+</style>
+</head>
+<body>
+<h1>Prueba del motor de audio (src/audio)</h1>
+<div>
+  Para escuchar a mano (con auriculares):
+  <button data-a="iniciar">iniciar</button>
+  <button data-a="grave">grave on/off</button>
+  <input id="corte" type="range" min="0" max="1" step="0.001" value="0.3"> corte
+  <button data-a="bombo">bombo</button><button data-a="snare">snare</button><button data-a="shaker">shaker</button>
+  <input id="son" type="range" min="0" max="1" step="0.01" value="0"> sonajero
+  <button data-a="ring">ring on/off</button>
+</div>
+<div id="log"></div>
+<script type="module" src="./audio.js"></script>
+</body>
+</html>

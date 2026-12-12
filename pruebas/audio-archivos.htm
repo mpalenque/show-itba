@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<!-- El motor busca audio/{bombo,snare,shaker,grave}.* relativo a document.baseURI: con esta base
+     encuentra los archivos de prueba de pruebas/audio-archivos/audio/ (los genera
+     tools/audio-prueba.mjs) sin tocar public/audio/, que es de Manuel. -->
+<base href="/pruebas/audio-archivos/">
+<title>Prueba · audio · archivos</title>
+</head>
+<body>
+<script type="module">
+import { AudioMotor } from '/src/audio/AudioMotor.js';
+import { CONFIG_DEFECTO } from '/src/comun/config.js';
+
+const SR = 48000;
+const R = (window.pruebaArchivos = { listo: false });
+try {
+  // 1. Origen de cada muestra y errores.
+  const ctx = new OfflineAudioContext({ numberOfChannels: 2, length: 6 * SR, sampleRate: SR });
+  const m = new AudioMotor();
+  m.setConfig(CONFIG_DEFECTO);
+  await m.iniciar({ contexto: ctx });
+  R.muestras = m.muestras;
+  R.error = m.error;
+  // 2. El grave del archivo pasa por el filtro: corte 0 hasta los 3 s, 1 después.
+  m.grave.objetivo(1, 0);
+  m.grave.corte(0);
+  ctx.suspend(3).then(() => { m.grave.corte(1); ctx.resume(); });
+  const b = await ctx.startRendering();
+  const x = b.getChannelData(0);
+  // 3. El bombo del archivo arranca sin el silencio inicial (30 ms en el archivo): otro render.
+  //    Se compara con el bombo sintetizado por la misma cadena: el limitador de Chrome tiene una
+  //    pre-demora fija (~6 ms) que vale para todo; lo que importa es lo que agrega el archivo.
+  const arranque = async archivos => {
+    const c2 = new OfflineAudioContext({ numberOfChannels: 2, length: SR, sampleRate: SR });
+    const m2 = new AudioMotor();
+    m2.setConfig(CONFIG_DEFECTO);
+    await m2.iniciar({ contexto: c2, archivos });
+    c2.suspend(0.5).then(() => { m2.golpe('bombo', 1); c2.resume(); });
+    const y = (await c2.startRendering()).getChannelData(0);
+    for (let i = 0; i < y.length; i++) if (Math.abs(y[i]) > 0.01) return (i / SR - 0.5) * 1000;
+    return -1;
+  };
+  R.bomboArrancaMs = +(await arranque(true)).toFixed(2);
+  R.bomboSintetizadoArrancaMs = +(await arranque(false)).toFixed(2);
+  // Latencia de la cadena master: un impulso por el master directo.
+  {
+    const c3 = new OfflineAudioContext({ numberOfChannels: 2, length: SR, sampleRate: SR });
+    const m3 = new AudioMotor();
+    m3.setConfig(CONFIG_DEFECTO);
+    await m3.iniciar({ contexto: c3, archivos: false });
+    const imp = new AudioBuffer({ length: 128, numberOfChannels: 1, sampleRate: SR });
+    imp.getChannelData(0)[0] = 0.5;
+    const s3 = new AudioBufferSourceNode(c3, { buffer: imp });
+    s3.connect(m3._master);
+    s3.start(0.5);
+    const z = (await c3.startRendering()).getChannelData(0);
+    let k = 0; for (let i = 0; i < z.length; i++) if (Math.abs(z[i]) > Math.abs(z[k])) k = i;
+    R.latenciaCadenaMs = +((k / SR - 0.5) * 1000).toFixed(2);
+  }
+  // Energía por arriba de 400 Hz con el filtro cerrado vs abierto (en ventanas del grave solo).
+  const agudos = async (desde, hasta) => {
+    const n = Math.floor((hasta - desde) * SR);
+    const c = new OfflineAudioContext({ numberOfChannels: 1, length: n, sampleRate: SR });
+    const buf = new AudioBuffer({ length: n, numberOfChannels: 1, sampleRate: SR });
+    buf.copyToChannel(x.subarray(Math.floor(desde * SR), Math.floor(desde * SR) + n), 0);
+    const s = new AudioBufferSourceNode(c, { buffer: buf });
+    const hp = new BiquadFilterNode(c, { type: 'highpass', frequency: 400 });
+    s.connect(hp).connect(c.destination); s.start();
+    const o = (await c.startRendering()).getChannelData(0);
+    let e = 0; for (const v of o) e += v * v; return Math.sqrt(e / o.length);
+  };
+  R.agudosCerrado = +(await agudos(1.5, 2.9)).toFixed(5);
+  R.agudosAbierto = +(await agudos(3.2, 5.9)).toFixed(5);
+  // 4. El bucle del grave (2.0 s de archivo − 0.25 s de cruce = 1.75 s) no tiene costura: salto
+  //    máximo entre muestras alrededor de cada vuelta vs. el de todo el resto.
+  let general = 0, enBucle = 0;
+  for (let i = Math.floor(3.2 * SR); i < Math.floor(5.9 * SR); i++) general = Math.max(general, Math.abs(x[i] - x[i - 1]));
+  for (const t of [1.75 * 2, 1.75 * 3]) for (let i = Math.floor((t - 0.005) * SR); i < Math.floor((t + 0.005) * SR); i++) enBucle = Math.max(enBucle, Math.abs(x[i] - x[i - 1]));
+  R.saltoGeneral = +general.toFixed(5);
+  R.saltoEnBucle = +enBucle.toFixed(5);
+  let nan = 0; for (const v of x) if (!Number.isFinite(v)) nan++;
+  R.nan = nan;
+} catch (e) {
+  R.excepcion = e.stack ?? String(e);
+}
+R.listo = true;
+</script>
+</body>
+</html>

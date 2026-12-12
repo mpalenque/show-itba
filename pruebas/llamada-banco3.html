@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><base href="../"><link rel="icon" href="data:,"><title>banco hilo</title>
+<canvas id="c" width="1280" height="720" style="width:640px"></canvas>
+<script type="module">
+// Banco: MediaPipe en el hilo principal vs en worker; numHands 1 vs 2. Mide ms por detección,
+// detecciones por segundo y cuánto se traba el rAF de la página (como el render de la salida).
+const v = document.createElement('video'); v.muted = true; v.loop = true; v.playsInline = true;
+v.src = new URL('pruebas/medios/llamada-mano.mp4', document.baseURI).href; await v.play();
+const g = document.getElementById('c').getContext('2d');
+const base = document.baseURI;
+const mp = await import(new URL('vendor/mediapipe/vision_bundle.mjs', base).href);
+const fs = await mp.FilesetResolver.forVisionTasks(new URL('vendor/mediapipe/wasm', base).href);
+const res = [];
+const p = (a, q) => a.length ? +[...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * q)].toFixed(1) : null;
+async function medir(nombre, detectar) {
+  const intervalos = []; let tPrev = null, det = 0, ms = [], ocupado = false, tUlt = 0;
+  const fin = performance.now() + 5000;
+  await new Promise(fin2 => {
+    function cuadro() {
+      const t = performance.now();   // reloj real al entrar (el sello del rAF es la hora del vsync)
+      if (tPrev !== null) intervalos.push(t - tPrev); tPrev = t;
+      g.drawImage(v, 0, 0, 1280, 720);                  // "render"
+      if (!ocupado && t - tUlt > 29) {
+        tUlt = t; ocupado = true;
+        const t0 = performance.now();
+        Promise.resolve(detectar()).then(m => { ms.push(m ?? performance.now() - t0); det++; ocupado = false; });
+      }
+      if (performance.now() < fin) requestAnimationFrame(cuadro); else fin2();
+    }
+    requestAnimationFrame(cuadro);
+  });
+  res.push({ nombre, detPorS: +(det / 5).toFixed(1), msP50: p(ms, 0.5), msP90: p(ms, 0.9), rafP50: p(intervalos, 0.5), rafP95: p(intervalos, 0.95), rafMax: p(intervalos, 1), trabas: intervalos.filter(x => x > 25).length, cuadrosPorS: +(intervalos.length / 5).toFixed(1) });
+}
+for (const numHands of [2, 1]) {
+  const lm = await mp.HandLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: new URL('modelos/hand_landmarker.task', base).href, delegate: 'GPU' }, runningMode: 'VIDEO', numHands });
+  lm.detectForVideo(v, performance.now());
+  await medir(`principal manos=${numHands}`, () => { const t0 = performance.now(); lm.detectForVideo(v, performance.now()); return performance.now() - t0; });
+  lm.close();
+  const w = new Worker(new URL('pruebas/llamada-banco-trabajador.js', base), { type: 'module' });
+  await new Promise(r => { w.onmessage = e => e.data.tipo === 'listo' && r(); w.postMessage({ tipo: 'iniciar', base, delegate: 'GPU', numHands, w: 1280, h: 720 }); });
+  await medir(`worker manos=${numHands}`, async () => {
+    const b = await createImageBitmap(v, 0, 0, v.videoWidth, v.videoHeight, { resizeWidth: 1280, resizeHeight: 720, resizeQuality: 'medium' });
+    return await new Promise(r => { w.onmessage = e => r(e.data.ms); w.postMessage({ tipo: 'detectar', cuadro: b, ts: performance.now() }, [b]); });
+  });
+  w.postMessage({ tipo: 'cerrar' });
+}
+await medir('sin detección', () => 0);
+window.banco = res;
+</script>

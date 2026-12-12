@@ -1,0 +1,2 @@
+Muestras propias (opcionales): bombo, snare, shaker, grave (.wav, .mp3, .ogg o .m4a).
+Por ejemplo bombo.wav reemplaza al bombo sintetizado. Recargar la salida para que las tome.

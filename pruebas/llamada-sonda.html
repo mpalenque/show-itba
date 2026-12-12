@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><base href="../"><link rel="icon" href="data:,"><title>sonda manos</title>
+<script type="module">
+// Sonda: HandLandmarker en modo IMAGE sobre cuadros sueltos del video de prueba, con varias confianzas.
+const q = new URLSearchParams(location.search);
+const VIDEO = q.get('video') || 'pruebas/medios/llamada-mano.mp4';
+const tiempos = (q.get('t') || '0.5,1.0,1.5,2.05,3.0,5.5,6.5,9.5').split(',').map(Number);
+const mp = await import(new URL('vendor/mediapipe/vision_bundle.mjs', document.baseURI).href);
+const fs = await mp.FilesetResolver.forVisionTasks(new URL('vendor/mediapipe/wasm', document.baseURI).href);
+const res = { filas: [] };
+// ?img=a.png,b.png : fotos sueltas de pruebas/medios/sonda/ en vez de cuadros del video
+const IMGS = (q.get('img') || '').split(',').filter(Boolean);
+if (IMGS.length) {
+  for (const delegate of ['GPU']) for (const conf of [0.5, 0.3]) {
+    const lm = await mp.HandLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: new URL('modelos/hand_landmarker.task', document.baseURI).href, delegate }, runningMode: 'IMAGE', numHands: 2, minHandDetectionConfidence: conf, minHandPresenceConfidence: conf });
+    const fila = { delegate, conf, t: [] };
+    for (const n of IMGS) {
+      const im = new Image(); im.src = new URL('pruebas/medios/sonda/' + n, document.baseURI).href; await im.decode();
+      const r = lm.detect(im);
+      fila.t.push({ t: n, n: r.landmarks.length, score: r.handedness.map(h => +h[0].score.toFixed(2)), ms: 0,
+        lm: r.landmarks[0] ? [0, 5, 9, 17].map(i => [+(r.landmarks[0][i].x * im.naturalWidth).toFixed(1), +(r.landmarks[0][i].y * im.naturalHeight).toFixed(1)]) : null });
+    }
+    lm.close(); res.filas.push(fila);
+  }
+  window.sonda = res;
+  throw new Error('fin');
+}
+const v = document.createElement('video'); v.muted = true; v.src = new URL(VIDEO, document.baseURI).href;
+await new Promise(r => v.addEventListener('loadeddata', r, { once: true }));
+const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+const ctx = c.getContext('2d');
+for (const delegate of ['GPU', 'CPU']) {
+  for (const conf of [0.5, 0.3]) {
+    const lm = await mp.HandLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: new URL('modelos/hand_landmarker.task', document.baseURI).href, delegate }, runningMode: 'IMAGE', numHands: 2, minHandDetectionConfidence: conf, minHandPresenceConfidence: conf });
+    const fila = { delegate, conf, t: [] };
+    for (const t of tiempos) {
+      v.currentTime = t; await new Promise(r => v.addEventListener('seeked', r, { once: true }));
+      ctx.drawImage(v, 0, 0);
+      const t0 = performance.now();
+      const r = lm.detect(c);
+      fila.t.push({ t, n: r.landmarks.length, score: r.handedness.map(h => +h[0].score.toFixed(2)), ms: +(performance.now() - t0).toFixed(1) });
+    }
+    lm.close();
+    res.filas.push(fila);
+  }
+}
+const gl = document.createElement('canvas').getContext('webgl2');
+const ext = gl.getExtension('WEBGL_debug_renderer_info');
+res.gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+window.sonda = res;
+</script>

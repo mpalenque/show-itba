@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ITBA · Salida</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  body.con-hud { cursor: default; }
+  #escena { display: block; position: fixed; inset: 0; width: 100vw; height: 100vh; }
+  #hud {
+    position: fixed; left: 14px; top: 12px; max-width: 80vw; z-index: 2;
+    font: 12px/1.55 ui-monospace, Menlo, monospace; color: #b8c2cc;
+    background: rgba(0, 0, 0, .66); border: 1px solid rgba(255, 255, 255, .14); border-radius: 8px;
+    padding: 9px 12px; white-space: pre; pointer-events: none;
+  }
+  #hud b { color: #fff; font-weight: 600; }
+  #hud .ok { color: #7ee7a8; } #hud .mal { color: #ff8a80; } #hud .tenue { color: #6b7580; }
+  #hud[hidden] { display: none; }
+  #error { position: fixed; inset: 0; display: none; place-items: center; color: #ff8a80; z-index: 3;
+    font: 16px/1.5 -apple-system, system-ui, sans-serif; text-align: center; padding: 40px; white-space: pre-line; }
+</style>
+</head>
+<body class="con-hud">
+<canvas id="escena"></canvas>
+<div id="hud"></div>
+<div id="error"></div>
+<script type="module" src="./src/salida/main.js"></script>
+</body>
+</html>

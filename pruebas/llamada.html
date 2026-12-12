@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<!-- base = la raíz del proyecto: vendor/, modelos/ y pruebas/medios/ se resuelven como en index.html -->
+<base href="../">
+<link rel="icon" href="data:,">
+<title>prueba · llamada + manos</title>
+<style>
+  html, body { margin: 0; background: #0b0b0d; color: #ddd; font: 13px/1.35 ui-monospace, Menlo, monospace; }
+  #raiz { display: grid; grid-template-columns: 960px 1fr; gap: 10px; padding: 10px; }
+  canvas { display: block; background: #000; }
+  #lateral { display: flex; flex-direction: column; gap: 8px; }
+  #fotos { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #fotos figure { margin: 0; }
+  #fotos figcaption { color: #9a9; font-size: 11px; }
+  #fotos canvas { width: 100%; height: auto; }
+  pre { margin: 0; white-space: pre-wrap; color: #cfc; }
+  .mal { color: #f88; }
+</style>
+</head>
+<body>
+<div id="raiz">
+  <div>
+    <canvas id="vista" width="960" height="540"></canvas>
+    <canvas id="linea" width="960" height="300" style="margin-top:8px"></canvas>
+  </div>
+  <div id="lateral">
+    <pre id="hud">cargando…</pre>
+    <div id="fotos"></div>
+    <pre id="resumen"></pre>
+  </div>
+</div>
+<script type="module" src="/pruebas/llamada.js"></script>
+</body>
+</html>
