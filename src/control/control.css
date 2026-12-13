@@ -570,7 +570,6 @@ body[data-vista="simple"] .esc-estado[data-normal="1"]::before { margin-right: 0
 .vista-chica { width: auto; height: clamp(140px, 27vh, 250px); aspect-ratio: var(--ar, 16 / 9); max-width: 100%; margin: 0 auto; }
 .simple-fig figcaption { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; min-height: 28px; }
 .simple-fig figcaption b { font-size: 11px; font-weight: 900; letter-spacing: 0.14em; color: var(--tenue); }
-.capturar-simple { min-height: 28px; padding: 2px 10px; font-size: 10.5px; }
 .simple-linea .fader-altura { width: 96px; }
 .simple-linea .fader-v { height: clamp(140px, 27vh, 250px); }
 .simple-linea .fv-pie { display: none; }

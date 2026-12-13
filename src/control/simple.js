@@ -26,7 +26,7 @@ function ponerAspecto(vista, w, hh) {
 }
 
 export function vistaSimple(ctx, { camara }) {
-  const { S, captura: cap } = ctx;
+  const { S } = ctx;
 
   // ── El fader de la línea (escena 1): el mismo que el del panel LÍNEA (ctx.moverLinea) ───────────
   const fader = new FaderAltura({ etiqueta: 'LÍNEA', alCambiar: (v, final) => ctx.moverLinea?.(v, final) });
@@ -55,10 +55,7 @@ export function vistaSimple(ctx, { camara }) {
   })));
   const vLl = h('div', { class: 'vista vista-chica vista-ll' }, lLl.canvas);
   const chipLl = h('span', { class: 'chip apagado' });
-  // Si la llamada se captura desde esta botonera y todavía no se capturó, un solo botón para hacerlo
-  // sin volver a la vista completa.
-  const bCapturar = h('button', { type: 'button', class: 'boton capturar-simple', hidden: true }, 'CAPTURAR');
-  bCapturar.addEventListener('click', () => cap.capturar());
+  // (Sin nada de preparar la llamada: la captura y la fuente se arreglan en la vista completa de la Mac.)
 
   const el = h('section', { class: 'simple', 'aria-label': 'Vista simple' },
     h('div', { class: 'simple-vistas' },
@@ -67,7 +64,7 @@ export function vistaSimple(ctx, { camara }) {
       h('figure', { class: 'simple-fig simple-camara' }, vCam,
         h('figcaption', {}, h('b', {}, 'CÁMARA'), chipCam)),
       h('figure', { class: 'simple-fig simple-llamada' }, vLl,
-        h('figcaption', {}, h('b', {}, 'LLAMADA'), chipLl, bCapturar))));
+        h('figcaption', {}, h('b', {}, 'LLAMADA'), chipLl))));
 
   function actualizar() {
     const e = ctx.estadoFresco();
@@ -92,15 +89,10 @@ export function vistaSimple(ctx, { camara }) {
     else if (ll.conectada) ponerChip(chipLl, 'ok', 'LISTA');
     else ponerChip(chipLl, e.escena === '4' ? 'error' : 'apagado', 'SIN VIDEO');
 
-    const capturable = S.config.llamada?.fuente === 'rtc' && cap.disponible && !cap.capturando && !ll?.conectada;
-    bCapturar.hidden = !capturable;
-    bCapturar.disabled = cap.ocupada;
-    poner(bCapturar, cap.ocupada ? 'ELEGÍ LA VENTANA…' : 'CAPTURAR');
     lCam.sucio = true;
   }
   ctx.on('estado', actualizar);
   ctx.on('tic', actualizar);
-  ctx.on('captura', actualizar);
   ctx.on('config', actualizar);
   ctx.on('miniLl', img => { ponerAspecto(vLl, img?.naturalWidth, img?.naturalHeight); lLl.sucio = true; });
   ctx.on('vista', v => { clase(el, 'visible', v === 'simple'); lCam.sucio = true; lLl.sucio = true; });

@@ -593,7 +593,7 @@ Nivel: entra en 2.2 s y sale en 1.4 s con la escena; 4 s en 0 → se apaga todo 
 dirección corta para el iPad que redirige ahí). La simple esconde los paneles y las pastillas y deja
 las escenas (número y nombre), el fader de la línea (`ctx.moverLinea`, el mismo del panel LÍNEA), la
 cámara (`P.camara.fuente()`, se redibuja con cada cuadro de la cámara local) y la llamada (miniatura
-que recibe la salida), con un botón CAPTURAR sólo si la fuente es la ventana capturada y no hay video.
+que recibe la salida, con su estado). Nada de preparar la captura: eso se hace en la completa.
 Los paneles siguen armados por debajo (atajos, captura, MIDI, avisos).
 
 Barra de escenas 0–6 (estado: EN PANTALLA / SONANDO / QUIEBRE n % / APAGADO / EN ESPERA / SIN

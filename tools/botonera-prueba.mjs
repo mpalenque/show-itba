@@ -986,11 +986,10 @@ try {
   falsa.est.llamada.abierta = false; falsa.est.llamada.ring = false;
   await sleep(300);
   ok('vista simple: llamada con video y cerrada → LISTA', (await p.ev(`document.querySelector('.simple-llamada .chip').textContent`)) === 'LISTA');
-  ok('vista simple: con video no aparece CAPTURAR', await p.ev(`document.querySelector('.capturar-simple').hidden`));
   falsa.est.llamada.conectada = false;
   await sleep(300);
-  ok('vista simple: sin video (y fuente = ventana capturada) → SIN VIDEO y aparece CAPTURAR', (await p.ev(`document.querySelector('.simple-llamada .chip').textContent`)) === 'SIN VIDEO' &&
-    await p.ev(visible('.capturar-simple')));
+  ok('vista simple: sin video → SIN VIDEO, y nada para preparar la captura (eso va en la completa)', (await p.ev(`document.querySelector('.simple-llamada .chip').textContent`)) === 'SIN VIDEO' &&
+    await p.ev(`document.querySelectorAll('.simple button').length === 0 && !document.querySelector('.simple').textContent.includes('CAPTURAR')`));
   falsa.est.llamada.conectada = true;
   marcar();
   await H.click(`document.querySelector('.escena[data-id="4"]')`);
