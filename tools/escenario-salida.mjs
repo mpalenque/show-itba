@@ -7,7 +7,7 @@
 //
 // Verifica: que la salida abre la cámara y carga el modelo UNA vez (Show.setConfig llama a
 // esc.setConfig antes de esc.iniciar, y la sala vuelve a mandar la config con cada cambio), que los
-// cambios de config que no son de cámara/modelo no reabren nada, que en la escena 4A los saltos
+// cambios de config que no son de cámara/modelo no reabren nada, que en la escena 3 (Saltos) los saltos
 // llegan como golpes con el lado correcto (A a la izquierda = bombo, B a la derecha = snare) y que la
 // consola queda limpia. Informe en capturas/escenario/informe-salida.json.
 import { abrirChrome, clienteSala, sleep } from './cdp.mjs';
@@ -30,7 +30,7 @@ const CONTADORES = `(() => {
   window.fetch = (u, ...r) => { if (String(u?.url ?? u).includes('.onnx')) __cuentas.onnx++; return f(u, ...r); };
 })();`;
 
-const srv = await levantarServidor(Number(process.env.PUERTO) || 5198);
+const srv = await levantarServidor(Number(process.env.PUERTO) || 5214);
 const chrome = await abrirChrome({ camara: join(RAIZ, 'tools', 'medios', 'saltos.y4m'), ancho: 1280, alto: 720 });
 const res = {};
 let p = null, ctl = null;
@@ -57,14 +57,14 @@ try {
   res.configs.ok = res.configs.gum === 1 && res.configs.onnx === 1 && res.configs.genCamara === res.arranque.genCamara && res.configs.personas.length === 2;
   log('configs', JSON.stringify(res.configs));
 
-  // Escena 4A: golpes por los saltos.
+  // Escena 3 (Saltos, v3): golpes por los saltos.
   ctl.recibidos.length = 0;
-  ctl.enviar({ t: 'escena', id: '4a' });
+  ctl.enviar({ t: 'escena', id: '3' });
   await sleep(14000);
-  await p.captura(join(CAPT, 'salida-4a.png'));
+  await p.captura(join(CAPT, 'salida-3.png'));
   const golpes = ctl.recibidos.filter(m => m.t === 'evento' && (m.tipo === 'bombo' || m.tipo === 'snare'));
   const est = ctl.ultimo('estado');
-  res.escena4a = {
+  res.escena3 = {
     golpes: golpes.length,
     bombo: golpes.filter(g => g.tipo === 'bombo').length, snare: golpes.filter(g => g.tipo === 'snare').length,
     ladoMal: golpes.filter(g => (g.tipo === 'bombo') !== (g.x < 0.5)).length,
@@ -72,8 +72,8 @@ try {
     estadoCamara: est?.camara, personas: est?.personas,
   };
   // saltos.y4m: 12 saltos en 13.5 s (6 de cada uno), en bucle.
-  res.escena4a.ok = res.escena4a.golpes >= 9 && res.escena4a.bombo >= 4 && res.escena4a.snare >= 4 && res.escena4a.ladoMal === 0;
-  log('4a', JSON.stringify(res.escena4a));
+  res.escena3.ok = res.escena3.golpes >= 9 && res.escena3.bombo >= 4 && res.escena3.snare >= 4 && res.escena3.ladoMal === 0;
+  log('3', JSON.stringify(res.escena3));
   ctl.enviar({ t: 'escena', id: '0' });
   await sleep(500);
   res.final = await foto();
@@ -81,7 +81,7 @@ try {
   // Errores de la página (excepciones y console.error) y avisos de la visión.
   res.errores = p.errores.length ? p.errores : 0;
   res.avisosEscenario = [...new Set(p.logs.filter(l => l.includes('[escenario]')).map(l => l.slice(0, 200)))];
-  res.ok = res.arranque.ok && res.configs.ok && res.escena4a.ok && res.final.ok && !res.errores;
+  res.ok = res.arranque.ok && res.configs.ok && res.escena3.ok && res.final.ok && !res.errores;
 } catch (e) {
   res.falla = e.message;
   if (p) res.errores = p.errores;

@@ -1,2 +1,21 @@
-Muestras propias (opcionales): bombo, snare, shaker, grave (.wav, .mp3, .ogg o .m4a).
-Por ejemplo bombo.wav reemplaza al bombo sintetizado. Recargar la salida para que las tome.
+SONIDOS PROPIOS (opcionales). Formatos: .wav, .mp3, .ogg o .m4a.
+Un archivo con uno de estos nombres reemplaza al sonido sintetizado:
+
+  pad (o grave)   el pad de la línea (escena 1). En bucle; el tono lo da la línea: suena como está
+                  grabado con la línea en el medio, una octava arriba con la línea arriba de todo
+                  y una abajo con la línea abajo.
+  agua            el agua de la escena 2            (ya está: agua.m4a, del equipo)
+  fuego           el fuego de la escena 2           (ya está: fuego.m4a, del equipo)
+  tierra, aire    los otros dos elementos
+  vapor           el agua apagando el fuego, donde se mezclan
+  interferencia   la interferencia del final (escena 5)
+  bombo, snare    los golpes de los saltos
+  shaker          las maracas de quien llama
+
+- Si hay dos con el mismo nombre gana .wav, después .mp3, .ogg y .m4a (agua.wav le gana a agua.m4a).
+  Para volver al sintetizado, sacá el archivo.
+- Los sonidos de los elementos (agua, fuego, tierra, aire, vapor) se usan en MONO: se toma el tramo
+  seguido más largo en el que el archivo suena (los silencios largos se saltean), se lleva al mismo
+  nivel que el sintetizado y el estéreo lo da la posición en la pantalla. Tienen que estar en bucle
+  sin costura.
+- Después de poner o cambiar un archivo: RECARGAR SALIDA (panel SISTEMA de la botonera).

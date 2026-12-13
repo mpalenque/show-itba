@@ -1,3 +1,14 @@
-Imágenes o videos de los 4 elementos (jpg, png, webp, mp4, webm, mov).
-Se eligen en la botonera, panel ELEMENTOS. Cubren toda la pantalla.
-En GitHub Pages también se pueden cargar desde la botonera con "+ CARGAR ARCHIVO" (quedan en el navegador).
+IMÁGENES O VIDEOS DE LOS ELEMENTOS (jpg, png, webp, gif, avif, mp4, webm, mov, m4v).
+Cubren toda la pantalla (centrados). Los videos van en bucle y sin sonido.
+
+Ya están (los hizo el equipo):
+  fuego.mp4   el elemento 1 (Fuego)
+  agua.mp4    el elemento 2 (Agua)
+
+Para usar otro: copialo acá, tocá "ACTUALIZAR LISTA" en el panel ELEMENTOS de la botonera y elegilo
+en el elemento que quieras. "(generado)" vuelve al visual generado. Cualquier nombre sirve.
+Para reemplazar fuego.mp4 o agua.mp4 por una versión nueva con el mismo nombre: RECARGAR SALIDA
+(panel SISTEMA).
+
+En GitHub Pages también se pueden cargar desde la botonera con "+ CARGAR ARCHIVO" (quedan en el
+navegador). Los de esta carpeta aparecen en GitHub Pages sólo si están subidos al repo.

@@ -5,7 +5,10 @@
 //   await esc.iniciar(cfg);        // nunca lanza: los errores quedan en esc.estado
 //   esc.setConfig(cfg);            // en vivo
 //   esc.personas                   // Persona[] (ver SPEC.md), se renueva tras cada inferencia
-//   esc.estado                     // { camara, camaraError, modelo, modeloError, backend, ms, fps, ancho, alto }
+//   esc.estado                     // { camara, camaraError, modelo, modeloError, backend, ms, fps, ancho, alto,
+//                                  //   exposicion: 'auto'|'fija'|'no-soportada', zonasIgnoradas: [{x0,y0,x1,y1}], descartadas }
+//   esc.setZonasIgnoradas(rects)   // rects en norm de PANTALLA (la ventana de la llamada): ver Zonas.js
+//                                  //   (no se aplican con camara.ignorarLlamada = false)
 //   esc.video                      // HTMLVideoElement de la cámara (fuera del DOM)
 //   esc.miniatura(320)             // dataURL JPEG espejado si camara.espejo | null
 //   await esc.camaras()            // [{ id, nombre }]
@@ -13,7 +16,9 @@
 //
 // Extras (fuera del contrato, para el HUD y las pruebas): opción `alActualizar(personas, info)` tras
 // cada inferencia, opción `backend: 'auto'|'webgpu'|'wasm'`, `esc.modeloActivo` (el modelo que está
-// corriendo), `esc.metricas` (ms de cada etapa, cuadros salteados, GPU) y `esc.ultimoCuadro`.
+// corriendo), `esc.metricas` (ms de cada etapa, cuadros salteados, GPU), `esc.ultimoCuadro` y
+// `esc._guardarDets = true` (info.dets: las detecciones que entraron al tracker; info.todas: todas,
+// también las que sacó la zona ignorada; para reproducirlas en Node: tools/escenario-cruce.mjs).
 //
 // Es para un show en vivo, así que:
 //   · el bucle no depende de requestVideoFrameCallback: lo usa cuando anda (trae la hora de captura
@@ -28,12 +33,17 @@
 //   · el cambio de modelo en vivo carga el nuevo mientras sigue corriendo el viejo y los cambia entre
 //     dos cuadros (las llamadas a ORT van de a una por una cola: ver yolo.js);
 //   · el seguimiento trabaja en coordenadas de cámara SIN espejo; espejo y calibración se aplican al
-//     armar la salida, así cambiarlos en vivo no corta a nadie.
+//     armar la salida, así cambiarlos en vivo no corta a nadie;
+//   · la pantalla de atrás cambia mucho de brillo (flashes, negros, la mezcla a pantalla completa) y una
+//     cámara en automático lo compensa subiendo y bajando la exposición de TODO el cuadro: con
+//     camara.exposicion = 'fija' se traba (si la cámara lo permite; si no, estado.exposicion =
+//     'no-soportada'), y se vuelve a trabar sola cada vez que se reabre la cámara.
 
 import { CONFIG_DEFECTO } from '../comun/config.js';
 import { crearModelo, Preproceso, decodificar, apariencia, infoGPU, mensaje } from './yolo.js';
 import { Tracker } from './Tracker.js';
-import { DetectorSalto, tobilloMasBajo, troncoDe, ladoDe } from './Saltos.js';
+import { DetectorSalto, observacion, ladoDe } from './Saltos.js';
+import { limpiarRects, zonasEnCamara, zonasParaVer, filtrarZonas } from './Zonas.js';
 
 const REINTENTO_CAMARA = 3000;     // ms
 const REINTENTO_MODELO = 10000;    // ms
@@ -46,13 +56,17 @@ const RVFC_VIVO = 120;             // ms: sin la cuenta de cuadros del navegador
 const ESPERA_RVFC = 25;            // ms que el reloj le deja a rVFC (si viene al día) para tomar un cuadro recién llegado
 const TIC = 8;                     // ms entre dos miradas del reloj
 const MODELO_LIVIANO = 'yolo11n-pose'; // el que se usa si no queda otra que wasm
+const ASENTAR_EXPOSICION = 1000;   // ms que se deja trabajar a la exposición automática antes de trabarla
 
 export class Escenario {
   constructor({ alSalto, alActualizar, backend = 'auto' } = {}) {
     this.alSalto = typeof alSalto === 'function' ? alSalto : null;
     this.alActualizar = typeof alActualizar === 'function' ? alActualizar : null;
     this.backendPreferido = backend === 'wasm' || backend === 'webgpu' ? backend : 'auto';
-    this.estado = { camara: 'iniciando', camaraError: null, modelo: 'cargando', modeloError: null, backend: null, ms: 0, fps: 0, ancho: 0, alto: 0 };
+    this.estado = {
+      camara: 'iniciando', camaraError: null, modelo: 'cargando', modeloError: null, backend: null, ms: 0, fps: 0, ancho: 0, alto: 0,
+      exposicion: 'auto', zonasIgnoradas: [], descartadas: 0,
+    };
     this.personas = [];
     this.modeloActivo = null;
     this.metricas = { msPre: 0, msModelo: 0, msPost: 0, inferencias: 0, salteados: 0, errores: 0, recargas: 0, gpu: null };
@@ -66,6 +80,15 @@ export class Escenario {
     this.video = v;
 
     this._tracker = new Tracker();
+    this._rectsIgnorados = [];     // los de setZonasIgnoradas, limpios (norm de pantalla)
+    this._zonas = [];              // los mismos en norm de cámara sin espejo, agrandados (ver Zonas.js)
+    this._genExposicion = 0;
+    this._guardarDets = false;
+    // Lo de la exposición se guarda en localStorage (ver _aplicarExposicion): sobrevive a recargar la
+    // salida, que es justo cuando la pantalla está en negro.
+    const expo = leerExposicion();
+    this._exposicionTrabada = expo.trabada; // { deviceId, exposureTime, colorTemperature } de la última vez que se trabó
+    this._exposicionTocada = new Set(expo.tocadas); // deviceIds a los que este módulo les puso exposición manual
     this._pre = null;
     this._modelo = null;           // el que corre
     this._modeloNuevo = null;      // cargado, esperando entrar entre dos cuadros
@@ -119,6 +142,7 @@ export class Escenario {
       this._iniciado = true;
       this._detenido = false;
       if (cfg != null) this.cfg = leerConfig(cfg);
+      this._calcularZonas();          // si se pusieron antes de tener la calibración
       this._modeloPedido = this.cfg.camara.modelo;
       clearInterval(this._vigilancia);
       this._vigilancia = setInterval(() => this._vigilar(), 500);
@@ -135,9 +159,17 @@ export class Escenario {
     try {
       const antes = this.cfg;
       this.cfg = leerConfig(cfg);
+      this._calcularZonas();          // dependen de la calibración y del espejo
       if (!this._iniciado || this._detenido) return;
       const a = antes.camara, b = this.cfg.camara;
-      if (a.deviceId !== b.deviceId || a.ancho !== b.ancho || a.alto !== b.alto || a.fps !== b.fps) this._abrirCamara();
+      const reabre = a.deviceId !== b.deviceId || a.ancho !== b.ancho || a.alto !== b.alto || a.fps !== b.fps;
+      if (reabre) this._abrirCamara();
+      else if (a.exposicion !== b.exposicion && this.estado.camara === 'ok') {
+        // Pasar a 'fija' traba la exposición que la cámara tiene AHORA (la de la pantalla en este momento).
+        this._exposicionTrabada = null;
+        guardarExposicion(null, this._exposicionTocada);
+        this._aplicarExposicion({ asentar: false });
+      }
       if (b.modelo !== this._modeloPedido) {
         this._modeloPedido = b.modelo;
         this._cargarModelo(b.modelo);
@@ -145,6 +177,30 @@ export class Escenario {
     } catch (e) {
       console.warn('[escenario] setConfig:', e);
     }
+  }
+
+  // rects: [{ x0, y0, x1, y1 }] en norm de PANTALLA (y abajo): la ventana de la llamada. [] = ninguna.
+  // Se puede llamar cada cuadro: si no cambió, no hace nada.
+  setZonasIgnoradas(rects) {
+    try {
+      const limpios = limpiarRects(rects);
+      const igual = limpios.length === this._rectsIgnorados.length
+        && limpios.every((r, i) => ['x0', 'y0', 'x1', 'y1'].every(k => Math.abs(r[k] - this._rectsIgnorados[i][k]) < 1e-4));
+      if (igual) return;
+      this._rectsIgnorados = limpios;
+      this._calcularZonas();
+    } catch (e) {
+      console.warn('[escenario] setZonasIgnoradas:', e);
+    }
+  }
+
+  // Con camara.ignorarLlamada = false no se ignora nada aunque Show siga pasando la ventana: el
+  // interruptor de la botonera manda.
+  _calcularZonas() {
+    const rects = this.cfg.camara.ignorarLlamada === false ? [] : this._rectsIgnorados;
+    this._zonas = zonasEnCamara(rects, this.cfg.camara);
+    this.estado.zonasIgnoradas = zonasParaVer(rects, this.cfg.camara);
+    if (!this._zonas.length) this.estado.descartadas = 0;
   }
 
   miniatura(ancho = 320) {
@@ -233,6 +289,7 @@ export class Escenario {
       await esperarImagen(this.video, 6000);
       if (gen !== this._genCamara || this._detenido) return;
       Object.assign(this.estado, { camara: 'ok', camaraError: null, ancho: this.video.videoWidth, alto: this.video.videoHeight });
+      this._aplicarExposicion({ asentar: true });
       // Cámara nueva: la cuenta de cuadros y el retraso de captura empiezan de cero.
       this._tUltimoCuadro = performance.now();
       this._n = this._nProcesado = this._nRvfc = this._metaN = null;
@@ -269,6 +326,88 @@ export class Escenario {
     if (this._stream) pararStream(this._stream);
     this._stream = null;
     try { if (this.video.srcObject) this.video.srcObject = null; } catch { /* nada */ }
+  }
+
+  // Exposición (camara.exposicion). 'fija': exposición manual con el tiempo de exposición que la
+  // cámara tiene en ese momento (y balance de blancos manual si se puede), así los cambios de brillo
+  // de la pantalla no suben y bajan todo el cuadro. Al reabrir la MISMA cámara se vuelven a poner los
+  // valores que se trabaron (no los que elija la automática en ese momento, que dependen de lo que
+  // muestre la pantalla); con una cámara nueva se deja asentar la automática un segundo y se traba.
+  // 'auto': si la trabó este módulo (aunque haya sido antes de reabrir la cámara: una cámara UVC
+  // guarda el modo), vuelve a continua; si no, no se toca (como siempre). Nunca lanza.
+  // Lo trabado y a qué cámaras se les tocó se guarda en localStorage: al RECARGAR la salida la pantalla
+  // está en negro, y volver a "dejar asentar la automática y trabar" trabaría la exposición de una
+  // pantalla negra (todo sobreexpuesto cuando vuelva el contenido) si la cámara se reinició en
+  // automática; y una cámara que quedó trabada de antes de recargar no volvería a automática con 'auto'
+  // (el módulo se olvidaba de que la había trabado él).
+  async _aplicarExposicion({ asentar = false } = {}) {
+    const gen = ++this._genExposicion;
+    const genCamara = this._genCamara;
+    const vigente = () => gen === this._genExposicion && genCamara === this._genCamara && !this._detenido;
+    try {
+      const pista = this._stream?.getVideoTracks?.()[0];
+      if (!pista) return;
+      const quiere = this.cfg.camara.exposicion === 'fija' ? 'fija' : 'auto';
+      const caps = capacidades(pista);
+      const modos = Array.isArray(caps.exposureMode) ? caps.exposureMode : [];
+      const modosBlanco = Array.isArray(caps.whiteBalanceMode) ? caps.whiteBalanceMode : [];
+      const s = ajustes(pista);
+      const deviceId = s.deviceId ?? '';
+
+      if (quiere === 'auto') {
+        this._exposicionTrabada = null;
+        if (this._exposicionTocada.has(deviceId)) {
+          const c = {};
+          if (s.exposureMode === 'manual' && modos.includes('continuous')) c.exposureMode = 'continuous';
+          if (s.whiteBalanceMode === 'manual' && modosBlanco.includes('continuous')) c.whiteBalanceMode = 'continuous';
+          if (Object.keys(c).length) await pista.applyConstraints({ advanced: [c] });
+          if (!vigente()) return;
+          if (ajustes(pista).exposureMode !== 'manual') this._exposicionTocada.delete(deviceId);
+        }
+        guardarExposicion(this._exposicionTrabada, this._exposicionTocada);
+        if (vigente()) this.estado.exposicion = 'auto';
+        return;
+      }
+
+      if (!modos.includes('manual')) {
+        if (vigente()) this.estado.exposicion = 'no-soportada';
+        return;
+      }
+      const guardada = this._exposicionTrabada?.deviceId === deviceId ? this._exposicionTrabada : null;
+      if (asentar && !guardada) {
+        await new Promise(r => setTimeout(r, ASENTAR_EXPOSICION));
+        if (!vigente()) return;
+      }
+      const ahora = ajustes(pista);
+      const c = { exposureMode: 'manual' };
+      const tiempo = guardada?.exposureTime ?? ahora.exposureTime;
+      if (caps.exposureTime && Number.isFinite(tiempo)) c.exposureTime = dentroDe(tiempo, caps.exposureTime);
+      if (modosBlanco.includes('manual')) {
+        c.whiteBalanceMode = 'manual';
+        const temp = guardada?.colorTemperature ?? ahora.colorTemperature;
+        if (caps.colorTemperature && Number.isFinite(temp)) c.colorTemperature = dentroDe(temp, caps.colorTemperature);
+      }
+      await pista.applyConstraints({ advanced: [c] });
+      if (!vigente()) return;
+      // Las restricciones "advanced" que no se pueden cumplir se ignoran sin avisar: se mira cómo quedó.
+      const despues = ajustes(pista);
+      const trabada = despues.exposureMode === 'manual';
+      this.estado.exposicion = trabada ? 'fija' : 'no-soportada';
+      if (trabada) {
+        this._exposicionTocada.add(deviceId);
+        this._exposicionTrabada = {
+          deviceId,
+          exposureTime: Number.isFinite(despues.exposureTime) ? despues.exposureTime : c.exposureTime,
+          colorTemperature: Number.isFinite(despues.colorTemperature) ? despues.colorTemperature : c.colorTemperature,
+        };
+        guardarExposicion(this._exposicionTrabada, this._exposicionTocada);
+      }
+    } catch (e) {
+      if (!vigente()) return;
+      console.warn('[escenario] exposición:', mensaje(e));
+      // Si no se pudo trabar, queda en automática (como abrió la cámara).
+      this.estado.exposicion = this.cfg.camara.exposicion === 'fija' ? 'no-soportada' : 'auto';
+    }
   }
 
   // ── Modelo ──────────────────────────────────────────────────────────────────────────────────────
@@ -513,13 +652,16 @@ export class Escenario {
     const t2 = performance.now();
 
     const c = this.cfg.camara, s = this.cfg.saltos;
-    const dets = decodificar(datos, dims, lb, c.confianza * 0.6);
-    const pre = this._pre;
-    for (const d of dets) d.apariencia = apariencia(pre.rgba, pre.ancho, pre.alto, d.entrada);
-
     let t = tMs / 1000;
     if (!(t > this._tAnterior)) t = this._tAnterior + 1e-3;
     this._tAnterior = t;
+
+    const todas = decodificar(datos, dims, lb, c.confianza * 0.6);
+    // La persona que se ve EN la pantalla (la llamada) no existe para el tracker: ver Zonas.js.
+    const { quedan: dets, descartadas } = filtrarZonas(todas, this._zonas, this._tracker.pistas, t);
+    this.estado.descartadas = descartadas;
+    const pre = this._pre;
+    for (const d of dets) d.apariencia = apariencia(pre.rgba, pre.ancho, pre.alto, d.entrada);
 
     const vistas = this._tracker.actualizar(dets, t, {
       confianza: c.confianza, alturaMin: c.alturaMin, pisoMin: c.pisoMin,
@@ -533,15 +675,7 @@ export class Escenario {
     for (const { pista, det, disputada } of vistas) {
       vistasSet.add(pista);
       if (!pista.salto) pista.salto = new DetectorSalto();
-      // Cortada abajo (los pies fuera de cuadro: una cámara cerca) → se mide con el tronco.
-      const costado = det.x0 < 0.003 || det.x1 > 0.997;
-      const sinPies = det.y1 > 0.995 && !Number.isFinite(tobilloMasBajo(det.kp));
-      const tronco = sinPies ? troncoDe(det.kp, lb.vw / lb.vh) : null;
-      const borde = costado || (sinPies && !tronco);
-      const ev = pista.salto.actualizar(t, {
-        tobillo: tobilloMasBajo(det.kp), base: det.y1, alto: det.y1 - det.y0, borde, disputada: !!disputada,
-        tronco: tronco?.y ?? NaN, escala: tronco?.escala ?? NaN,
-      }, s);
+      const ev = pista.salto.actualizar(t, observacion(det, lb.vw / lb.vh, disputada), s);
       if (ev && pista.confirmada) disparos.push([pista.id, ev]);
     }
     for (const p of this._tracker.pistas) if (!vistasSet.has(p)) p.salto?.perder(t);
@@ -576,7 +710,7 @@ export class Escenario {
       try { this.alSalto?.(salto); } catch (e) { console.warn('[escenario] alSalto lanzó:', e); }
     }
     if (this.alActualizar) {
-      try { this.alActualizar(this.personas, { t, presentedFrames: meta?.presentedFrames ?? null, detecciones: dets.length, ms: total }); } catch (e) { console.warn('[escenario] alActualizar lanzó:', e); }
+      try { this.alActualizar(this.personas, { t, presentedFrames: meta?.presentedFrames ?? null, detecciones: todas.length, descartadas, ms: total, dets: this._guardarDets ? dets : undefined, todas: this._guardarDets ? todas : undefined }); } catch (e) { console.warn('[escenario] alActualizar lanzó:', e); }
     }
   }
 
@@ -759,6 +893,31 @@ function cuadrosDe(v) {
 
 function pararStream(s) {
   try { for (const t of s.getTracks()) t.stop(); } catch { /* nada */ }
+}
+
+const CLAVE_EXPOSICION = 'itba.escenario.exposicion';
+function leerExposicion() {
+  try {
+    const o = JSON.parse(globalThis.localStorage?.getItem(CLAVE_EXPOSICION) ?? 'null');
+    const t = o?.trabada;
+    const trabada = t && typeof t.deviceId === 'string'
+      ? { deviceId: t.deviceId, exposureTime: Number.isFinite(t.exposureTime) ? t.exposureTime : undefined, colorTemperature: Number.isFinite(t.colorTemperature) ? t.colorTemperature : undefined }
+      : null;
+    const tocadas = Array.isArray(o?.tocadas) ? o.tocadas.filter(x => typeof x === 'string').slice(0, 16) : [];
+    return { trabada, tocadas };
+  } catch {
+    return { trabada: null, tocadas: [] };
+  }
+}
+function guardarExposicion(trabada, tocadas) {
+  try { globalThis.localStorage?.setItem(CLAVE_EXPOSICION, JSON.stringify({ trabada, tocadas: [...tocadas] })); } catch { /* sin localStorage: queda en memoria */ }
+}
+const capacidades = pista => { try { return pista.getCapabilities?.() ?? {}; } catch { return {}; } };
+const ajustes = pista => { try { return pista.getSettings?.() ?? {}; } catch { return {}; } };
+// Un valor dentro del rango { min, max } de una capacidad (si lo trae).
+function dentroDe(v, rango) {
+  const min = Number.isFinite(rango?.min) ? rango.min : -Infinity, max = Number.isFinite(rango?.max) ? rango.max : Infinity;
+  return Math.min(max, Math.max(min, v));
 }
 
 function mensajeCamara(e, deviceId) {

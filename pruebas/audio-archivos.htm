@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<!-- El motor busca audio/{bombo,snare,shaker,grave}.* relativo a document.baseURI: con esta base
+<!-- El motor busca audio/{bombo,snare,shaker,pad|grave,agua,…}.* relativo a document.baseURI: con esta base
      encuentra los archivos de prueba de pruebas/audio-archivos/audio/ (los genera
      tools/audio-prueba.mjs) sin tocar public/audio/, que es de Manuel. -->
 <base href="/pruebas/audio-archivos/">
@@ -60,19 +60,34 @@ try {
     R.latenciaCadenaMs = +((k / SR - 0.5) * 1000).toFixed(2);
   }
   // Energía por arriba de 400 Hz con el filtro cerrado vs abierto (en ventanas del grave solo).
-  const agudos = async (desde, hasta) => {
+  // v3: el filtro del pad nunca baja de 2.5× la fundamental (con la línea al medio, 206 Hz: pasan la
+  // 1.ª y la 2.ª armónica). Donde cierra de verdad es con la línea abajo: otro render con tono(0)
+  // (el archivo suena una octava abajo) y el corte después (el último manda).
+  let xf;
+  {
+    const c = new OfflineAudioContext({ numberOfChannels: 2, length: 6 * SR, sampleRate: SR });
+    const mf = new AudioMotor();
+    mf.setConfig(CONFIG_DEFECTO);
+    await mf.iniciar({ contexto: c });
+    mf.grave.objetivo(1, 0); mf.grave.tono(0); mf.grave.corte(0);
+    c.suspend(3).then(() => { mf.grave.corte(1); c.resume(); });
+    xf = (await c.startRendering()).getChannelData(0);
+  }
+  const agudosDe = async (desde, hasta) => {
     const n = Math.floor((hasta - desde) * SR);
     const c = new OfflineAudioContext({ numberOfChannels: 1, length: n, sampleRate: SR });
     const buf = new AudioBuffer({ length: n, numberOfChannels: 1, sampleRate: SR });
-    buf.copyToChannel(x.subarray(Math.floor(desde * SR), Math.floor(desde * SR) + n), 0);
+    buf.copyToChannel(xf.subarray(Math.floor(desde * SR), Math.floor(desde * SR) + n), 0);
     const s = new AudioBufferSourceNode(c, { buffer: buf });
+    // 24 dB/oct: con el tono abajo la fundamental es de 41 Hz y con 12 dB/oct se cuela en la medida.
     const hp = new BiquadFilterNode(c, { type: 'highpass', frequency: 400 });
-    s.connect(hp).connect(c.destination); s.start();
+    const hp2 = new BiquadFilterNode(c, { type: 'highpass', frequency: 400 });
+    s.connect(hp).connect(hp2).connect(c.destination); s.start();
     const o = (await c.startRendering()).getChannelData(0);
     let e = 0; for (const v of o) e += v * v; return Math.sqrt(e / o.length);
   };
-  R.agudosCerrado = +(await agudos(1.5, 2.9)).toFixed(5);
-  R.agudosAbierto = +(await agudos(3.2, 5.9)).toFixed(5);
+  R.agudosCerrado = +(await agudosDe(1.5, 2.9)).toFixed(5);
+  R.agudosAbierto = +(await agudosDe(3.2, 5.9)).toFixed(5);
   // 4. El bucle del grave (2.0 s de archivo − 0.25 s de cruce = 1.75 s) no tiene costura: salto
   //    máximo entre muestras alrededor de cada vuelta vs. el de todo el resto.
   let general = 0, enBucle = 0;
@@ -82,6 +97,62 @@ try {
   R.saltoEnBucle = +enBucle.toFixed(5);
   let nan = 0; for (const v of x) if (!Number.isFinite(v)) nan++;
   R.nan = nan;
+
+  // 5. v3: el pad de archivo sigue el tono por el detune de la fuente: grave.wav es una sierra de
+  //    82.4 Hz y suena así con la línea en el medio, una octava abajo abajo de todo y una arriba arriba.
+  const { fundamental, mono } = await import('/pruebas/audio-medir.js');
+  R.tonoArchivo = {};
+  for (const a of [0, 0.5, 1]) {
+    const c = new OfflineAudioContext({ numberOfChannels: 2, length: 5 * SR, sampleRate: SR });
+    const mm = new AudioMotor();
+    mm.setConfig(CONFIG_DEFECTO);
+    await mm.iniciar({ contexto: c });
+    mm.grave.objetivo(1, 0); mm.grave.tono(a);
+    const b5 = await c.startRendering();
+    R.tonoArchivo[a] = +fundamental(mono(b5, 2.5, 5), SR, 25, 500).toFixed(2);
+  }
+  // 6. v3: agua.wav (MONO) reemplaza al agua sintetizada y se espacializa igual: una franja a la
+  //    izquierda suena sólo por el izquierdo. interferencia.wav reemplaza a las capas y crece con n.
+  {
+    const c = new OfflineAudioContext({ numberOfChannels: 2, length: 4 * SR, sampleRate: SR });
+    const mm = new AudioMotor();
+    mm.setConfig(CONFIG_DEFECTO);
+    await mm.iniciar({ contexto: c });
+    R.muestrasV3 = mm.muestras;
+    mm.ambiente({ capas: [{ el: 1, lo: 0, hi: 0.15, nivel: 1 }] });
+    c.suspend(2).then(() => { mm.ambiente({ capas: [] }); mm.interferencia(1); c.resume(); });
+    const b6 = await c.startRendering();
+    const rmsDe = (ch, a, z) => { const d = b6.getChannelData(ch).subarray(Math.floor(a * SR), Math.floor(z * SR)); let s = 0; for (const v of d) s += v * v; return Math.sqrt(s / d.length); };
+    R.aguaArchivo = { L: rmsDe(0, 0.8, 1.9), R: rmsDe(1, 0.8, 1.9) };
+    R.interfArchivo = { L: rmsDe(0, 2.8, 3.9), R: rmsDe(1, 2.8, 3.9) };
+  }
+  // 7. v3: fuego.wav ESTÉREO desparejo (un canal 9.5 dB más bajo) y con 5 s de silencio en el medio,
+  //    como los de public/audio/: suena igual por los dos parlantes y el bucle es el tramo que suena.
+  {
+    const c = new OfflineAudioContext({ numberOfChannels: 2, length: 6 * SR, sampleRate: SR });
+    const mm = new AudioMotor();
+    mm.setConfig(CONFIG_DEFECTO);
+    await mm.iniciar({ contexto: c });
+    mm.ambiente({ capas: [{ el: 0, lo: 0, hi: 1, nivel: 1 }] });
+    c.suspend(3).then(() => { mm.ambiente({ capas: [{ el: 0, lo: 0.85, hi: 1, nivel: 1 }] }); c.resume(); });
+    const b7 = await c.startRendering();
+    const rmsDe = (ch, a, z) => { const d = b7.getChannelData(ch).subarray(Math.floor(a * SR), Math.floor(z * SR)); let s = 0; for (const v of d) s += v * v; return Math.sqrt(s / d.length); };
+    const db = v => +(20 * Math.log10(Math.max(v, 1e-12))).toFixed(1);
+    const lazo = mm._amb._n.fuego.fuentes[0]?.src.buffer;
+    const ventanas = [];
+    if (lazo) {
+      const d = lazo.getChannelData(1), w = Math.round(0.25 * lazo.sampleRate);
+      for (let i = 0; i + w <= d.length; i += w) { let s = 0; for (let j = i; j < i + w; j++) s += d[j] * d[j]; ventanas.push(Math.sqrt(s / w)); }
+    }
+    const orden = [...ventanas].sort((x, y) => x - y);
+    R.fuegoArchivo = {
+      difCompletaDb: +(db(rmsDe(0, 1, 2.9)) - db(rmsDe(1, 1, 2.9))).toFixed(1),
+      derechaVsCompletaDb: +(db(rmsDe(1, 3.8, 5.9)) - db(rmsDe(1, 1, 2.9))).toFixed(1),
+      izquierdaAlEntrarDb: db(rmsDe(0, 3.8, 5.9)),
+      duracion: lazo ? +lazo.duration.toFixed(2) : 0,
+      pozoDb: orden.length ? +(db(orden[0]) - db(orden[orden.length >> 1])).toFixed(1) : -999,
+    };
+  }
 } catch (e) {
   R.excepcion = e.stack ?? String(e);
 }

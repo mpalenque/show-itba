@@ -7,10 +7,12 @@
 //   CARGA=120 node tools/escenario-prueba.mjs caminata-carga   → más carga simulada (ms por inferencia)
 //
 // Partes: caminata · caminata-carga · saltos · saltos-carga · llamada · bucle · arranque · rendimiento ·
-// banco · config · fallas. Escribe el
-// informe en capturas/escenario/informe[-partes].json y las capturas en capturas/escenario/*.png.
+// banco · config · fallas · cruce · cruce-s · cruce-igual · cruce-carga · pantalla · exposicion.
+// Escribe el informe en capturas/escenario/informe[-partes].json y las capturas en
+// capturas/escenario/*.png. Las partes 'cruce*' guardan además las detecciones crudas en
+// capturas/escenario/dets-<parte>.json (tools/escenario-cruce.mjs las reproduce en Node).
 //
-// Corre contra un servidor estático PROPIO (tools/escenario-servidor.mjs, puerto 5197), no contra el
+// Corre contra un servidor estático PROPIO (tools/escenario-servidor.mjs, puerto 5214), no contra el
 // Vite del 5190: así ninguna recarga de HMR (otro agente guardando un archivo) corta una prueba.
 //
 // Los videos traen su número de cuadro en binario (ver tools/escenario-medios.py); la página de
@@ -18,6 +20,7 @@
 // salto quedan atados al cuadro exacto del archivo aunque Chrome lo repita en bucle o saltee cuadros.
 import { abrirChrome, sleep } from './cdp.mjs';
 import { levantarServidor } from './escenario-servidor.mjs';
+import { pasadas, tiempoEnPasada, analizarSaltos as analizarSaltosV3, analizarCruce, analizarPantalla } from './escenario-analisis.mjs';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +29,7 @@ import { dirname, join } from 'node:path';
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MEDIOS = join(RAIZ, 'tools', 'medios');
 const CAPT = join(RAIZ, 'capturas', 'escenario');
-const PUERTO = Number(process.env.PUERTO) || 5197;
+const PUERTO = Number(process.env.PUERTO) || 5214;
 const PASADAS = Math.max(1, Number(process.env.PASADAS) || 4);
 const FPS = 30;
 mkdirSync(CAPT, { recursive: true });
@@ -87,25 +90,7 @@ function erroresDe(p, d) {
 // Avisos del módulo (console.warn '[escenario] …'): no son errores, pero conviene verlos.
 const avisosDe = p => [...new Set((p.logs ?? []).filter(l => l.includes('[escenario]')).map(l => l.slice(0, 160)))];
 
-// Pasadas del video (Chrome lo repite): se corta cuando el número de cuadro vuelve atrás.
-function pasadas(presentados) {
-  const out = [];
-  let cur = null;
-  for (const pr of presentados) {
-    if (!cur || pr.cuadro < cur.ultimo - 30) { cur = { cuadros: [], ultimo: -1 }; out.push(cur); }
-    cur.cuadros.push(pr);
-    cur.ultimo = pr.cuadro;
-  }
-  return out;
-}
-// Hora (ms, línea de performance.now) en que la cámara entregó el cuadro F en esa pasada. Si ese
-// cuadro no se presentó (salteado), se extrapola desde el más cercano.
-function tiempoEnPasada(pas, F) {
-  let mejor = null;
-  for (const pr of pas.cuadros) { const d = Math.abs(pr.cuadro - F); if (!mejor || d < mejor.d) mejor = { d, pr }; }
-  if (!mejor || mejor.d > 5) return null;
-  return (mejor.pr.tCap ?? mejor.pr.tPres) + (F - mejor.pr.cuadro) * 1000 / FPS;
-}
+// pasadas() y tiempoEnPasada(): ver escenario-analisis.mjs.
 
 // ── (a) caminata ───────────────────────────────────────────────────────────────────────────────
 // Por pasada: A entra por la izquierda y camina hasta x 0.80 (cuadros 60–210) y se queda; B entra
@@ -714,6 +699,218 @@ if (toca('fallas')) {
     await chrome.cerrar();
   }
   informe.fallas = res;
+  log(JSON.stringify(res));
+}
+
+// ── v3 (la escaleta): cruce, la llamada en la pantalla, exposición ─────────────────────────────
+
+const calib = v => `xIzq=${v.calibracion.xIzq}&xDer=${v.calibracion.xDer}&yArriba=${v.calibracion.yArriba}&yAbajo=${v.calibracion.yAbajo}`;
+const cargar = (p, carga) => p.ev(`(() => { const m = prueba.esc._modelo; const orig = m.correr.bind(m);
+  m.correr = async () => { const r = await orig(); await new Promise(ok => setTimeout(ok, 10 + ${carga - 10} * Math.random())); return r; }; })()`);
+
+// (d) cruce: los pasos 4–11 (P1 entra por la izquierda, P2 por la derecha, se enfrentan quietos 2 s y
+// se cruzan; después saltan). Se mide: intercambios y cambios de id (meta 0), orden de los ids durante
+// los enfrentados, fantasmas por los cambios de brillo de la pantalla (meta 0) y los aterrizajes
+// (disparo 'caida', como en el show) contra la verdad, con su latencia.
+//   cruce-s: con yolo11s · cruce-igual: sin colores (dos performers vestidos igual) · cruce-carga:
+//   10–CARGA ms de más por inferencia (≈ 20 inferencias por segundo).
+for (const [caso, modelo, extra] of [
+  ['cruce', 'yolo11n-pose', ''], ['cruce-s', 'yolo11s-pose', ''],
+  ['cruce-igual', 'yolo11n-pose', '&sinApariencia=1'], ['cruce-carga', 'yolo11n-pose', ''],
+]) {
+  if (!partes.includes(caso) && !(caso === 'cruce' && !partes.length)) continue;
+  const v = verdad('cruce');
+  log(caso, modelo, `${PASADAS} pasadas`);
+  const r = await correr(caso, 'cruce', `modelo=${modelo}&${calib(v)}&disparo=caida&dets=1${extra}`, PASADAS * v.cuadros / FPS + 3, async (p, cuando) => {
+    if (cuando !== 'durante') return;
+    if (caso === 'cruce-carga') await cargar(p, Math.max(10, Number(process.env.CARGA) || 50));
+    if (caso === 'cruce') {
+      await capturaEn(p, [525, 526, 527, 528], join(CAPT, 'cruce-enfrentados.png'), 45000).catch(e => log(e.message));
+      await capturaEn(p, [570, 571, 572, 573], join(CAPT, 'cruce-cruzando.png'), 45000).catch(e => log(e.message));
+      await capturaEn(p, [697, 698, 699, 700], join(CAPT, 'cruce-salto.png'), 45000).catch(e => log(e.message));
+    }
+  });
+  const a = analizarCruce(r.d, v);
+  const sal = analizarSaltosV3(r.d, v, { tDesde: r.tDesde, tHasta: r.tHasta, momento: 'aterrizaje' });
+  const errores = erroresDe(r.p, r.d);
+  informe[caso] = { modelo, ...a, saltos: sal, rendimiento: resumenRendimiento(r.d, (r.tHasta - r.tDesde) / 1000), errores, avisos: avisosDe(r.p) };
+  informe[caso].ok = a.ok && sal.ok && !errores;
+  writeFileSync(join(CAPT, `dets-${caso}.json`), JSON.stringify({ video: 'cruce', saltos: r.d.saltos, presentados: r.d.presentados, inferencias: r.d.inferencias }));
+  const c = informe[caso];
+  log(JSON.stringify({ ok: c.ok, pasadas: c.pasadas, intercambios: c.intercambios, cambios: c.cambios, fantasmas: c.fantasmas, enfrentados: c.enfrentados, cruce: c.cruce, cobertura: c.cobertura,
+    saltos: { verdaderos: sal.verdaderos, detectados: sal.detectados, falsos: sal.falsos, ladoMal: sal.ladoEquivocado, latenciaMs: sal.latenciaMs, cuadros: sal.cuadrosDespues, perdidos: sal.perdidos, falsosDetalle: sal.falsosDetalle },
+    infPorSeg: c.rendimiento.inferenciasPorSeg, errores }));
+  await r.chrome.cerrar();
+}
+
+// (e) la llamada EN la pantalla: con la zona ignorada (la ventana, en norm de pantalla, como la pasa
+// Show), la persona de la llamada no aparece nunca entre las personas y los performers sí (también P1
+// parado delante de la ventana, y sus saltos); sin zona, la de la llamada SÍ aparece (si no, la prueba
+// no probaría nada). 'en vivo': se pone la zona a mitad de camino (como cuando se abre la llamada).
+if (toca('pantalla')) {
+  const v = verdad('pantalla');
+  const zona = v.ventana.pantalla.join(',');
+  for (const [caso, extra] of [['con zona', `&zona=${zona}`], ['sin zona', '']]) {
+    log('pantalla', caso);
+    const r = await correr(`pantalla ${caso}`, 'pantalla', `modelo=yolo11n-pose&${calib(v)}&disparo=caida&dets=1${extra}`, PASADAS * v.cuadros / FPS + 2, async (p, cuando) => {
+      if (cuando === 'durante') await capturaEn(p, [440, 441, 442, 443], join(CAPT, `pantalla-${caso.replace(' ', '-')}.png`), 30000).catch(e => log(e.message));
+      if (cuando === 'final') return p.ev('({ zonasIgnoradas: prueba.esc.estado.zonasIgnoradas, descartadas: prueba.esc.estado.descartadas })');
+    });
+    const a = analizarPantalla(r.d, v);
+    const sal = analizarSaltosV3(r.d, v, { tDesde: r.tDesde, tHasta: r.tHasta, momento: 'aterrizaje' });
+    informe[`pantalla ${caso}`] = { ...a, saltos: sal, estadoFinal: r.fin, errores: erroresDe(r.p, r.d), avisos: avisosDe(r.p) };
+    writeFileSync(join(CAPT, `dets-pantalla-${caso.replace(' ', '-')}.json`), JSON.stringify({ video: 'pantalla', zona: extra ? v.ventana.pantalla : null, saltos: r.d.saltos, presentados: r.d.presentados, inferencias: r.d.inferencias }));
+    log(JSON.stringify({ caso, conLlamante: a.conLlamante, fraccion: a.fraccionConLlamante, ids: a.idsLlamante, cobertura: a.cobertura, delante: a.delante, cambios: a.cambios.length, fantasmas: a.fantasmas, descartadas: a.descartadasMedia,
+      saltos: { verdaderos: sal.verdaderos, detectados: sal.detectados, falsos: sal.falsos, perdidos: sal.perdidos, latenciaMs: sal.latenciaMs } }));
+    await r.chrome.cerrar();
+  }
+  // En vivo: 6 s sin zona (la de la llamada tiene su pista), se pone la zona: su pista se va en < 1 s
+  // y no vuelve; los ids de P1 y P2 no cambian. A los 9 s se apaga camara.ignorarLlamada (no se
+  // descarta nada aunque la zona siga puesta) y a los 13 s se vuelve a prender; a los 17 s se saca la
+  // zona. (Que la de la llamada vuelva a APARECER sin zona depende de en qué parte del video esté: de
+  // cerca, sin piernas a la vista, no crea pista; por eso con el interruptor se mira el contador de
+  // descartadas.)
+  {
+    log('pantalla en vivo');
+    const r = await correr('pantalla en vivo', 'pantalla', `modelo=yolo11n-pose&${calib(v)}&disparo=caida`, 20, async (p, cuando) => {
+      if (cuando !== 'durante') return null;
+      await sleep(6000);
+      const tPone = await p.ev(`(() => { prueba.esc.setZonasIgnoradas([{ x0: ${v.ventana.pantalla[0]}, y0: ${v.ventana.pantalla[1]}, x1: ${v.ventana.pantalla[2]}, y1: ${v.ventana.pantalla[3]} }]); return performance.now(); })()`);
+      await sleep(3000);
+      const tApaga = await p.ev('(() => { prueba.setConfig({ camara: { ignorarLlamada: false } }); return performance.now(); })()');
+      const zonasApagado = await p.ev('prueba.esc.estado.zonasIgnoradas.length');
+      await sleep(4000);
+      const tPrende = await p.ev('(() => { prueba.setConfig({ camara: { ignorarLlamada: true } }); return performance.now(); })()');
+      await sleep(4000);
+      const tSaca = await p.ev('(() => { prueba.esc.setZonasIgnoradas([]); return performance.now(); })()');
+      return { tPone, tApaga, tPrende, tSaca, zonasApagado };
+    });
+    const { tPone, tApaga, tPrende, tSaca, zonasApagado } = r.extra;
+    const filtro = (a, b) => r.d.inferencias.filter(i => i.ahora >= a && i.ahora < b);
+    const tramo = (a, b) => analizarPantalla({ ...r.d, inferencias: filtro(a, b) }, v);
+    const antes = tramo(0, tPone), despues = tramo(tPone + 1000, tApaga), conInterruptor = tramo(tPrende + 1000, tSaca);
+    const conL = filtro(tPone, tApaga).filter(i => analizarPantalla({ inferencias: [i] }, v).conLlamante);
+    const idsTodo = analizarPantalla({ ...r.d, inferencias: filtro(0, tSaca) }, v);
+    const descartadas = (a, b) => filtro(a, b).reduce((n, i) => n + (i.descartadas ?? 0), 0);
+    informe['pantalla en vivo'] = {
+      antes: { conLlamante: antes.conLlamante, inferencias: antes.inferencias, descartadas: descartadas(0, tPone) },
+      despues: { conLlamante: despues.conLlamante, inferencias: despues.inferencias, cobertura: despues.cobertura, descartadas: descartadas(tPone, tApaga) },
+      msHastaQueSeVa: conL.length ? +(conL.at(-1).ahora - tPone).toFixed(0) : 0,
+      ignorarLlamadaApagado: { zonasEnEstado: zonasApagado, descartadas: descartadas(tApaga + 100, tPrende) },
+      ignorarLlamadaPrendido: { conLlamante: conInterruptor.conLlamante, descartadas: descartadas(tPrende + 100, tSaca) },
+      sinZona: { descartadas: descartadas(tSaca + 100, Infinity) },
+      cambiosDeIdP1P2: idsTodo.cambios,
+      errores: erroresDe(r.p, r.d),
+    };
+    log(JSON.stringify(informe['pantalla en vivo']));
+    await r.chrome.cerrar();
+  }
+  const con = informe['pantalla con zona'], sin = informe['pantalla sin zona'], vivo = informe['pantalla en vivo'];
+  informe.pantalla = {
+    ok: con.conLlamante === 0 && con.delante.fraccion >= 0.95 && con.cobertura.P1 >= 0.95 && con.cobertura.P2 >= 0.95 && con.saltos.ok && !con.errores
+      && sin.conLlamante > 0 && vivo.antes.conLlamante > 0 && vivo.despues.conLlamante === 0 && vivo.msHastaQueSeVa < 1200 && !vivo.cambiosDeIdP1P2.length
+      && vivo.ignorarLlamadaApagado.zonasEnEstado === 0 && vivo.ignorarLlamadaApagado.descartadas === 0 && vivo.ignorarLlamadaPrendido.descartadas > 0
+      && vivo.ignorarLlamadaPrendido.conLlamante === 0 && vivo.sinZona.descartadas === 0,
+  };
+  log('pantalla ok:', informe.pantalla.ok);
+}
+
+// (f) exposición: 'fija' con la cámara falsa de patrón de Chrome (tiene exposureMode manual/continuous
+// y exposureTime), con la de archivo (no tiene controles: 'no-soportada') y con cámaras simuladas que
+// ignoran o rechazan la restricción.
+if (toca('exposicion')) {
+  const res = {};
+  const espiar = p => p.ev(`(() => { window.__ac = []; const o = MediaStreamTrack.prototype.applyConstraints;
+    MediaStreamTrack.prototype.applyConstraints = function (c) { __ac.push(JSON.stringify(c)); return o.call(this, c); }; })()`);
+  const foto = p => p.ev(`(() => { const t = prueba.esc._stream?.getVideoTracks()[0]; const s = t?.getSettings() ?? {};
+    return { estado: prueba.esc.estado.exposicion, modo: s.exposureMode ?? null, tiempo: s.exposureTime ?? null, restricciones: __ac.slice(), camara: prueba.esc.estado.camara, ancho: prueba.esc.estado.ancho }; })()`);
+  log('exposicion: cámara de patrón');
+  {
+    const { chrome, p } = await abrir(null, 'modelo=yolo11n-pose');
+    try {
+      await p.esperar('prueba.esc.estado.camara === "ok"', 30000);
+      await espiar(p);
+      await sleep(1500);
+      res.auto = await foto(p);
+      res.auto.ok = res.auto.estado === 'auto' && res.auto.restricciones.length === 0;
+      // La automática "dejó" la exposición en 80: al pedir 'fija' se traba ESE valor.
+      await p.ev(`(async () => { const t = prueba.esc._stream.getVideoTracks()[0]; await t.applyConstraints({ advanced: [{ exposureMode: 'manual', exposureTime: 80 }] });
+        await t.applyConstraints({ advanced: [{ exposureMode: 'continuous' }] }); __ac.length = 0; })()`);
+      await p.ev('prueba.setConfig({ camara: { exposicion: "fija" } })');
+      await p.esperar('prueba.esc.estado.exposicion === "fija"', 5000);
+      res.fija = await foto(p);
+      res.fija.ok = res.fija.modo === 'manual' && res.fija.tiempo === 80;
+      // Reabrir la cámara (cambio de resolución): se vuelve a trabar sola, con el MISMO tiempo.
+      await p.ev('__ac.length = 0; prueba.setConfig({ camara: { ancho: 640, alto: 360 } })');
+      await p.esperar('prueba.esc.estado.camara === "ok" && prueba.esc.estado.ancho === 640', 20000);
+      await p.esperar('prueba.esc.estado.exposicion === "fija" && prueba.esc._stream.getVideoTracks()[0].getSettings().exposureTime === 80', 5000).catch(() => {});
+      res.reabierta = await foto(p);
+      res.reabierta.ok = res.reabierta.estado === 'fija' && res.reabierta.modo === 'manual' && res.reabierta.tiempo === 80 && res.reabierta.restricciones.length >= 1;
+      // La cámara se desconecta ('ended') y vuelve: también.
+      await p.ev('__ac.length = 0; prueba.esc._stream.getVideoTracks()[0].dispatchEvent(new Event("ended"))');
+      await p.esperar('prueba.esc.estado.camara === "error"', 3000);
+      await p.esperar('prueba.esc.estado.camara === "ok"', 20000);
+      await p.esperar('prueba.esc.estado.exposicion === "fija" && prueba.esc._stream.getVideoTracks()[0].getSettings().exposureTime === 80', 5000).catch(() => {});
+      res.reconectada = await foto(p);
+      res.reconectada.ok = res.reconectada.estado === 'fija' && res.reconectada.tiempo === 80;
+      // Se RECARGA la salida (la cámara falsa vuelve a sus valores de fábrica): se repone el 80 guardado
+      // (no se traba lo que diga la automática con la pantalla en negro), y 'auto' después de recargar
+      // sí la devuelve a continua (el módulo recuerda que la trabó él).
+      await p.send('Page.navigate', { url: `${PAGINA}?modelo=yolo11n-pose&exposicion=fija` });
+      await sleep(300);
+      await p.esperar('window.prueba?.listo === true', 60000);
+      await p.esperar('prueba.esc.estado.camara === "ok"', 30000);
+      await espiar(p);
+      const tOk = await p.ev('performance.now()');
+      await p.esperar('prueba.esc.estado.exposicion === "fija" && prueba.esc._stream.getVideoTracks()[0].getSettings().exposureTime === 80', 5000).catch(() => {});
+      res.recargada = await foto(p);
+      res.recargada.ms = Math.round(await p.ev('performance.now()') - tOk);
+      res.recargada.ok = res.recargada.estado === 'fija' && res.recargada.modo === 'manual' && res.recargada.tiempo === 80;
+      // De vuelta a 'auto': la cámara vuelve a continua.
+      await p.ev('__ac.length = 0; prueba.setConfig({ camara: { exposicion: "auto" } })');
+      await p.esperar('prueba.esc.estado.exposicion === "auto"', 5000);
+      await sleep(300);
+      res.vueltaAuto = await foto(p);
+      // La cámara falsa de Chrome acepta 'continuous' pero sigue diciendo 'manual' en getSettings: lo
+      // que se puede verificar es que se pidió.
+      res.vueltaAuto.ok = res.vueltaAuto.estado === 'auto' && res.vueltaAuto.restricciones.some(r => r.includes('"exposureMode":"continuous"'));
+      res.patronErrores = erroresDe(p);
+    } catch (e) { res.falla = e.message; }
+    await chrome.cerrar();
+  }
+  log('exposicion: cámara de archivo y simuladas');
+  {
+    const { chrome, p } = await abrir('saltos', 'modelo=yolo11n-pose&exposicion=fija');
+    try {
+      await listos(p);
+      await p.esperar('prueba.esc.estado.exposicion === "no-soportada"', 5000).catch(() => {});
+      await espiar(p);
+      await p.esperar('prueba.esc.personas.length === 2', 15000).catch(() => {});
+      res.archivo = await foto(p);
+      res.archivo.personas = await p.ev('prueba.esc.personas.length');
+      res.archivo.ok = res.archivo.estado === 'no-soportada' && res.archivo.personas === 2;
+      // Una cámara que dice tener exposición manual pero ignora la restricción (sigue en continua).
+      await p.ev(`(() => { const P = MediaStreamTrack.prototype; const gc = P.getCapabilities, gs = P.getSettings;
+        P.getCapabilities = function () { return { ...gc.call(this), exposureMode: ['manual', 'continuous'], exposureTime: { min: 1, max: 1000 } }; };
+        P.getSettings = function () { return { ...gs.call(this), exposureMode: 'continuous', exposureTime: 333 }; };
+        P.applyConstraints = function (c) { __ac.push(JSON.stringify(c)); return Promise.resolve(); }; })()`);
+      await p.ev('prueba.setConfig({ camara: { exposicion: "auto" } }); prueba.setConfig({ camara: { exposicion: "fija" } })');
+      await sleep(600);
+      res.ignora = await foto(p);
+      res.ignora.ok = res.ignora.estado === 'no-soportada' && res.ignora.restricciones.some(r => r.includes('"exposureTime":333'));
+      // Una que la rechaza.
+      await p.ev(`(() => { MediaStreamTrack.prototype.applyConstraints = function (c) { __ac.push(JSON.stringify(c)); return Promise.reject(Object.assign(new Error('no'), { name: 'OverconstrainedError' })); }; })()`);
+      await p.ev('prueba.setConfig({ camara: { exposicion: "auto" } }); prueba.setConfig({ camara: { exposicion: "fija" } })');
+      await sleep(600);
+      res.rechaza = await foto(p);
+      res.rechaza.personas = await p.ev('prueba.esc.personas.length');
+      res.rechaza.ok = res.rechaza.estado === 'no-soportada' && res.rechaza.camara === 'ok' && res.rechaza.personas === 2;
+      res.archivoErrores = erroresDe(p);
+    } catch (e) { res.falla2 = e.message; }
+    await chrome.cerrar();
+  }
+  res.ok = ['auto', 'fija', 'reabierta', 'reconectada', 'recargada', 'vueltaAuto', 'archivo', 'ignora', 'rechaza'].every(k => res[k]?.ok) && !res.patronErrores && !res.archivoErrores;
+  informe.exposicion = res;
   log(JSON.stringify(res));
 }
 

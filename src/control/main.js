@@ -6,16 +6,26 @@
 // resalta sale del estado; al tocar algo se marca enseguida (optimista) hasta que el estado confirma.
 //
 // Anda igual en la Mac (mouse y teclado) y en un iPad (táctil): los paneles se reparten en 3, 2 o 1
-// columnas según el ancho.
-import { ESCENAS, clonar, cambioDeRuta, leerRuta, mezclar, normalizar } from '../comun/config.js';
+// columnas según el ancho, en el orden del show (LÍNEA → ENTRADA → SALTOS → LLAMADA → FINAL).
+//
+// MIDI: el controlador está enchufado a la Mac de la SALIDA (ella lo escucha). La botonera recibe cada
+// mensaje como evento 'midi' (no van al registro: son decenas por segundo) y los usa para el monitor y
+// para APRENDER (el próximo mensaje queda asignado al fader de la línea o a un botón de escena).
+import { ESCENAS, RE_MIDI, clonar, cambioDeRuta, leerRuta, mezclar, normalizar } from '../comun/config.js';
 import { Enlace } from '../comun/Enlace.js';
 import { h, ahora, apretar } from './ui.js';
 import { CapturaLlamada } from './captura.js';
 import {
-  cabecera, panelHorizontal, panelCostura, panelSaltos, panelLlamada, panelCamara, panelElementos, panelAudio, panelSistema,
+  cabecera, panelLinea, panelEntrada, panelSaltos, panelLlamada, panelFinal, panelCamara, panelElementos, panelAudio, panelSistema,
+  textoAsignacion,
 } from './paneles.js';
 
 const INTERVALO_ENVIO = 100;       // ms: los deslizadores mandan ~10 veces por segundo mientras se arrastran
+// Las acciones que mueven algo EN VIVO en la pantalla (el fader de la línea, los deslizadores A/B de
+// los territorios) van a ritmo de cuadro: la salida las sigue con un suavizado chico (~40 ms) y a
+// 10 por segundo la línea avanzaría a saltos de 10 Hz y el tono, escalonado. Son mensajes chicos que
+// van sólo a la salida (no reparten la config entera como los ajustes).
+const INTERVALO_VIVO = 16;
 const VIDA_ESTADO = 2500;          // ms sin 'estado' → la salida se da por muda
 const VIDA_VISION = 1500;          // ms sin 'vision' → no se dibujan personas viejas
 const VIDA_MINIATURA = 2500;
@@ -35,8 +45,11 @@ const S = {
   archivos: { elementos: [], audio: [] },
   red: [],
   pendienteLocal: null,            // { id, t }: escena tocada que la salida todavía no confirmó
-  fijando: null,                   // 'xIzq' | 'xDer' | null: el próximo click en la cámara fija ese borde
-  hoverX: null,
+  fijando: null,                   // 'xIzq' | 'xDer' | 'yArriba' | 'yAbajo' | null: el próximo click en la cámara fija ese borde
+  hover: null,                     // { x, y } del puntero sobre la cámara mientras se fija un borde
+  aprendiendo: null,               // { ruta: 'midi.fader' | 'midi.escenas.<id>', t }: el próximo MIDI se asigna ahí
+  midi: { ultimo: null, n: 0 },    // el último mensaje del controlador { tipo, canal, num, valor, t }
+  midiEntradas: [],                // las entradas MIDI que ve la salida (estado.midi.entradas)
   registro: [],
   enviados: 0,
 };
@@ -93,14 +106,18 @@ function recibir(m) {
       emitir('salida'); emitir('estado'); sucio();
       break;
     }
-    case 'estado':
+    case 'estado': {
       S.estado = m;
       S.estadoT = ahora();
       confirmarEscena();
+      // Las entradas MIDI llegan con cada estado: el select se rehace sólo si cambiaron.
+      const ent = Array.isArray(m.midi?.entradas) ? m.midi.entradas.filter(d => d && d.id != null) : [];
+      if (JSON.stringify(ent) !== JSON.stringify(S.midiEntradas)) { S.midiEntradas = ent; emitir('midi-entradas'); }
       emitir('estado');
       actualizarPaneles();
       sucio();
       break;
+    }
     case 'vision':
       S.vision = m;
       S.visionT = ahora();
@@ -152,6 +169,7 @@ function cargarImagen(clave, data, evento) {
 const TIPOS_GOLPE = new Set(['bombo', 'snare', 'shaker']);
 function alEvento(m) {
   const tipo = typeof m.tipo === 'string' ? m.tipo : 'aviso';
+  if (tipo === 'midi') { alMidi(m.midi); return; }
   const texto = typeof m.texto === 'string' ? m.texto : tipo;
   log(tipo, texto);
   if (TIPOS_GOLPE.has(tipo)) for (const p of pads[tipo] ?? []) p.destellar(Number.isFinite(m.fuerza) ? m.fuerza : 1);
@@ -159,22 +177,75 @@ function alEvento(m) {
   else if (tipo === 'aviso') avisar(texto, 'aviso');
 }
 
+// ── MIDI: monitor y APRENDER ─────────────────────────────────────────────────────────────────────
+const entero = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
+function alMidi(d) {
+  if (!d || (d.tipo !== 'cc' && d.tipo !== 'nota')) return;
+  if (!entero(d.canal, 1, 16) || !entero(d.num, 0, 127) || !entero(d.valor, 0, 127)) return;
+  const m = { tipo: d.tipo, canal: d.canal, num: d.num, valor: d.valor, t: ahora() };
+  S.midi.ultimo = m;
+  S.midi.n++;
+  emitir('midi', m);
+  const ap = S.aprendiendo;
+  if (!ap) return;
+  // El fader sólo puede ser un CC; un botón de escena, una nota apretada o un CC que se aprieta (≥ 64).
+  const esFader = ap.ruta === 'midi.fader';
+  const sirve = esFader ? m.tipo === 'cc' : (m.tipo === 'nota' ? m.valor > 0 : m.valor >= 64);
+  if (!sirve) return;
+  const asig = `${m.tipo}:${m.canal}:${m.num}`;
+  if (!RE_MIDI.test(asig)) return;
+  // Un control hace una sola cosa: si ya estaba asignado a otra, se suelta de ahí.
+  const actual = S.config.midi ?? {};
+  const cambios = { midi: { escenas: {} } };
+  const soltados = [];
+  if (esFader) cambios.midi.fader = asig;
+  else {
+    cambios.midi.escenas[ap.ruta.split('.')[2]] = asig;
+    if (actual.fader === asig) { cambios.midi.fader = ''; soltados.push('la línea'); }
+  }
+  for (const [id, v] of Object.entries(actual.escenas ?? {})) {
+    if (v === asig && `midi.escenas.${id}` !== ap.ruta) { cambios.midi.escenas[id] = ''; soltados.push(`la escena ${id}`); }
+  }
+  aprender(null);
+  if (!mandarCambios(cambios)) return;
+  const destino = esFader ? 'el fader de la línea' : `la escena ${ap.ruta.split('.')[2]}`;
+  const texto = `MIDI: ${textoAsignacion(asig)} → ${destino}${soltados.length ? ` (se soltó de ${soltados.join(' y ')})` : ''}`;
+  log('info', texto);
+  avisar(texto, 'info');
+  // (Con el fader en «cualquiera», un botón de escena que manda CC NO mueve la línea: la salida deja
+  // afuera los CC asignados a escenas. Ver ccMueveLinea en paneles.js.)
+}
+
+let timerAprender = 0;
+function aprender(ruta) {
+  clearTimeout(timerAprender);
+  S.aprendiendo = ruta ? { ruta, t: ahora() } : null;
+  if (ruta) {
+    timerAprender = setTimeout(() => {
+      if (S.aprendiendo?.ruta !== ruta) return;
+      aprender(null);
+      avisar('APRENDER: no llegó ningún mensaje MIDI en 20 s. ¿Está el permiso y el controlador conectado a la Mac de la salida?', 'aviso');
+    }, 20000);
+  }
+  emitir('aprender');
+}
+
 // ── Mandar cosas ─────────────────────────────────────────────────────────────────────────────────
 // Ritmo: mientras se arrastra, como mucho un envío cada INTERVALO_ENVIO por clave; el último valor
 // siempre sale (al soltar, inmediato).
 const ritmos = new Map();
-function conRitmo(clave, final, fn) {
+function conRitmo(clave, final, fn, intervalo = INTERVALO_ENVIO) {
   let r = ritmos.get(clave);
   if (!r) { r = { t: -Infinity, timer: 0, fn: null }; ritmos.set(clave, r); }
   r.fn = fn;
   const t = ahora();
-  if (final || t - r.t >= INTERVALO_ENVIO) {
+  if (final || t - r.t >= intervalo) {
     clearTimeout(r.timer); r.timer = 0; r.t = t;
     fn();
     return;
   }
   if (!r.timer) {
-    r.timer = setTimeout(() => { r.timer = 0; r.t = ahora(); try { r.fn?.(); } catch (e) { console.warn('[botonera] envío', e); } }, INTERVALO_ENVIO - (t - r.t));
+    r.timer = setTimeout(() => { r.timer = 0; r.t = ahora(); try { r.fn?.(); } catch (e) { console.warn('[botonera] envío', e); } }, intervalo - (t - r.t));
   }
 }
 
@@ -218,11 +289,12 @@ function cambiar(ruta, valor, final = true, origen = null) {
   conRitmo(`config:${ruta}`, final, () => mandarCambios(cambiosPara(ruta, valor), origen));
 }
 
-function accion(a, extra = {}, { clave = null, final = true } = {}) {
+// vivo: una acción que mueve algo en pantalla mientras se arrastra (ver INTERVALO_VIVO).
+function accion(a, extra = {}, { clave = null, final = true, vivo = false } = {}) {
   const mandar = () => {
     if (enviar({ t: 'accion', a, ...extra }) && !S.salida.viva) avisar('No hay salida conectada: nadie recibe la orden.', 'aviso');
   };
-  if (clave) conRitmo(`accion:${clave}`, final, mandar);
+  if (clave) conRitmo(`accion:${clave}`, final, mandar, vivo ? INTERVALO_VIVO : INTERVALO_ENVIO);
   else mandar();
 }
 
@@ -295,7 +367,7 @@ const pads = { bombo: [], snare: [], shaker: [] };
 let timerFijar = 0;
 const ctx = {
   S, captura, on,
-  ligar, cambiar, accion, escena, ring, log, avisar,
+  ligar, cambiar, accion, escena, ring, log, avisar, aprender,
   cambios: c => mandarCambios(c),
   reset: seccion => {
     if (enviar({ t: 'config-reset', ...(seccion ? { seccion } : {}) })) log('info', `Valores por defecto: ${seccion || 'TODO'}`);
@@ -305,7 +377,7 @@ const ctx = {
   pad: (tipo, p) => { (pads[tipo] ??= []).push(p); return p; },
   fijar: modo => {
     S.fijando = modo;
-    S.hoverX = null;
+    S.hover = null;
     clearTimeout(timerFijar);
     if (modo) timerFijar = setTimeout(() => ctx.fijar(null), 20000);
     emitir('fijar');
@@ -317,29 +389,32 @@ const ctx = {
   nombreCapa: capa => {
     const m = /^e([0-3])$/.exec(capa ?? '');
     if (m) return S.config.elementos?.[Number(m[1])]?.nombre || capa;
-    return capa === 'horizontal' ? 'Horizontal' : 'Negro';
+    return capa === 'horizontal' ? 'Línea' : 'Negro';
   },
 };
 
 // ── Armado de la página ──────────────────────────────────────────────────────────────────────────
 const cab = cabecera(ctx);
 const P = {
-  horizontal: panelHorizontal(ctx),
-  costura: panelCostura(ctx),
+  linea: panelLinea(ctx),
+  entrada: panelEntrada(ctx),
   saltos: panelSaltos(ctx),
   llamada: panelLlamada(ctx),
+  final: panelFinal(ctx),
   camara: panelCamara(ctx),
   elementos: panelElementos(ctx),
   audio: panelAudio(ctx),
   sistema: panelSistema(ctx),
 };
 
-// Reparto en columnas según el ancho: en la Mac tres (lo de las escenas 1–3 | cámara y saltos |
-// llamada y ajustes), en el iPad dos, en un teléfono una, en el orden del show.
+// Reparto en columnas según el ancho, en el orden del show y con un panel de escena arriba de cada
+// columna, para que lo de la escena en curso se vea sin scrollear: en la Mac tres (LÍNEA y después
+// SALTOS | ENTRADA y la cámara, que la mira | LLAMADA, FINAL y ajustes), en el iPad dos (LÍNEA |
+// ENTRADA), en un teléfono una.
 const ORDEN = {
-  3: [['horizontal', 'costura', 'elementos'], ['camara', 'saltos'], ['llamada', 'audio', 'sistema']],
-  2: [['horizontal', 'costura', 'saltos', 'elementos'], ['camara', 'llamada', 'audio', 'sistema']],
-  1: [['horizontal', 'costura', 'saltos', 'llamada', 'camara', 'elementos', 'audio', 'sistema']],
+  3: [['linea', 'saltos', 'elementos'], ['entrada', 'camara'], ['llamada', 'final', 'audio', 'sistema']],
+  2: [['linea', 'saltos', 'final', 'elementos'], ['entrada', 'camara', 'llamada', 'audio', 'sistema']],
+  1: [['linea', 'entrada', 'saltos', 'llamada', 'final', 'camara', 'elementos', 'audio', 'sistema']],
 };
 const columnas = h('main', { class: 'columnas' });
 let nColumnas = 0;
@@ -369,18 +444,25 @@ aplicarConfig();
 
 // ── Teclado ──────────────────────────────────────────────────────────────────────────────────────
 // Ignorado mientras se escribe en un campo y con modificadores (Cmd+R tiene que recargar, no sonar).
+// Un <input type=color> no es escribir: ahí las teclas de escena siguen andando.
 const ESCENA_TECLA = new Map(ESCENAS.map(e => [e.tecla, e.id]));
 const TECLAS_ACCION = new Set(['b', 'n', 'm', 'r', 'a', 'c', ' ']);
+const NO_ES_ESCRIBIR = new Set(['color', 'range', 'checkbox', 'radio', 'button', 'file']);
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const t = e.target;
-  if (t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA'].includes(t.tagName))) return;
-  if (e.key === 'Escape') { if (S.fijando) ctx.fijar(null); return; }
+  const escribe = t instanceof HTMLElement && (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !NO_ES_ESCRIBIR.has(t.type)));
+  if (escribe) return;
+  if (e.key === 'Escape') {
+    if (S.fijando) ctx.fijar(null);
+    if (S.aprendiendo) aprender(null);
+    return;
+  }
   const k = e.key.toLowerCase();
   const esAtajo = ESCENA_TECLA.has(e.key) || TECLAS_ACCION.has(k);
   // Un SELECT enfocado haría búsqueda por tipeo con la tecla (y cambiaría un ajuste sin querer):
-  // los atajos ganan y el select suelta el foco.
-  if (t instanceof HTMLSelectElement) {
+  // los atajos ganan y el select (o el color) suelta el foco.
+  if (t instanceof HTMLSelectElement || t instanceof HTMLInputElement) {
     if (!esAtajo) return;
     e.preventDefault();
     t.blur();
@@ -396,7 +478,7 @@ addEventListener('keydown', e => {
     case 'r': e.preventDefault(); apretar(document.querySelector('#panel-llamada .ring')); ring(); break;
     case 'a': e.preventDefault(); apretar(document.querySelector('#panel-llamada .atender')); accion('atender'); break;
     case 'c': e.preventDefault(); apretar(document.querySelector('#panel-llamada .colgar')); accion('colgar'); break;
-    case ' ': e.preventDefault(); accion('barrido'); break;
+    case ' ': e.preventDefault(); apretar(document.querySelector('#panel-entrada .paso')); accion('paso'); break;
     default: break;
   }
 });
@@ -408,7 +490,7 @@ setInterval(() => {
     const p = S.pendienteLocal;
     if (p && ahora() - p.t > 3000) {
       S.pendienteLocal = null;
-      const msg = `La salida no confirmó la escena ${p.id.toUpperCase()}`;
+      const msg = `La salida no confirmó la escena ${p.id}`;
       log('aviso', msg); avisar(msg, 'aviso');
     }
     const fresco = !!ctx.estadoFresco();

@@ -3,7 +3,7 @@
 //   const s = new DetectorSalto();
 //   const ev = s.actualizar(t, { tobillo, base, alto, borde, disputada }, cfg.saltos);   // t en s (hora del cuadro)
 //   ev → null | { tipo: 'despegue' | 'caida', fuerza: 0..1, subida, elevMax }   (ya pasó el enfriamiento)
-//   s.elevacion, s.enAire, s.pies, s.piso, s.alto, s.listo
+//   s.elevacion, s.enAire, s.pies, s.piso, s.alto, s.listo, s.baseSuelo
 //
 // Todo en y normalizada de la imagen (0 arriba, 1 abajo). Se alimenta con la detección CRUDA del
 // cuadro (no la suavizada del tracker): el suavizado agrega retardo y acá cada cuadro cuenta.
@@ -57,6 +57,8 @@ export class DetectorSalto {
     this.elevMax = 0;
     this.subida = 0;
     this.desfaseTobillo = NaN;   // base de la caja − tobillo, cuando se ven los dos
+    this.baseSuelo = NaN;        // borde de abajo de la caja con los pies en el piso (EMA como piso; no se
+                                 // mueve en el aire): lo usa Zonas.js para reconocer a un performer saltando
     this.fuente = '';            // de dónde salen los pies: 'tobillo' | 'caja' (sin desfase conocido) | 'caja+'
     this.enBorde = false;
     this.hist = [];              // [{ t, pies }] de los últimos 0.3 s
@@ -65,8 +67,9 @@ export class DetectorSalto {
   // Vuelve a tomar la línea de piso donde están los pies y reinicia el calentamiento: después de una
   // discontinuidad de la medición (cambió la fuente de los pies, la persona terminó de entrar al
   // cuadro) la diferencia con el piso viejo no es una elevación de verdad.
-  _reasentar(t, pies, alto) {
+  _reasentar(t, pies, alto, base = NaN) {
     this.piso = pies;
+    if (Number.isFinite(base)) this.baseSuelo = base;
     if (alto > 0) this.alto = alto;
     this.tInicio = t;
     this.hist.length = 0;
@@ -117,8 +120,8 @@ export class DetectorSalto {
     const dt = Number.isFinite(hueco) ? Math.min(hueco, 0.5) : 0;
     this.tUltimo = t;
 
-    if (!Number.isFinite(this.piso) || !Number.isFinite(this.alto)) this._reasentar(t, pies, altoObs);
-    else if (cambioFuente && !this.enAire) this._reasentar(t, pies, altoObs);
+    if (!Number.isFinite(this.piso) || !Number.isFinite(this.alto)) this._reasentar(t, pies, altoObs, obs.base);
+    else if (cambioFuente && !this.enAire) this._reasentar(t, pies, altoObs, obs.base);
     // Con la caja cortada por un borde (alguien entrando o saliendo de cuadro, o con los pies fuera
     // de la imagen) o pisada con la de otra persona (un cruce: el modelo mezcla los keypoints de las
     // dos) la medición no es confiable: no se detectan saltos, y cuando vuelve a serlo el piso se toma
@@ -129,7 +132,7 @@ export class DetectorSalto {
       this.enAire = false;
     } else if (this.enBorde) {
       this.enBorde = false;
-      this._reasentar(t, pies, altoObs);
+      this._reasentar(t, pies, altoObs, obs.base);
     }
 
     // Un salto de la MEDICIÓN (en un cruce la caja pasó a ser la de la otra persona, un tobillo que
@@ -169,6 +172,7 @@ export class DetectorSalto {
         const ap = 1 - Math.exp(-dt / TAU_PISO), aa = 1 - Math.exp(-dt / TAU_ALTO);
         this.piso += ap * (pies - this.piso);
         this.alto += aa * (altoObs - this.alto);
+        this.baseSuelo = Number.isFinite(this.baseSuelo) ? this.baseSuelo + ap * (obs.base - this.baseSuelo) : obs.base;
       }
     } else {
       this.elevMax = Math.max(this.elevMax, elev);
@@ -191,6 +195,20 @@ export class DetectorSalto {
     this.tUltimoDisparo = t;
     return { tipo, fuerza, subida: this.subida, elevMax: this.elevMax };
   }
+}
+
+// Lo que el detector necesita de una detección cruda (ver actualizar). aspecto = ancho / alto de la
+// imagen. Cortada abajo (los pies fuera de cuadro: una cámara cerca) se mide con el tronco; con la caja
+// tocando un costado o cortada abajo sin tronco a la vista, la medición no sirve (borde).
+export function observacion(det, aspecto = 16 / 9, disputada = false) {
+  const tobillo = tobilloMasBajo(det.kp);
+  const costado = det.x0 < 0.003 || det.x1 > 0.997;
+  const sinPies = det.y1 > 0.995 && !Number.isFinite(tobillo);
+  const tronco = sinPies ? troncoDe(det.kp, aspecto) : null;
+  return {
+    tobillo, base: det.y1, alto: det.y1 - det.y0, borde: costado || (sinPies && !tronco), disputada: !!disputada,
+    tronco: tronco?.y ?? NaN, escala: tronco?.escala ?? NaN,
+  };
 }
 
 // El tobillo más bajo de la imagen (y mayor) con confianza suficiente, o NaN. kp = [x, y, c]×17 plano.

@@ -1,5 +1,6 @@
-// Chispas: cada partícula es un cuadrilátero estirado según su velocidad (una estela corta con la
-// cabeza más brillante), sumado con mezcla aditiva encima del cuadro.
+// Chispas: cada partícula es un cuadrilátero estirado según su velocidad (una estela corta, más
+// brillante hacia la cabeza), sumado con mezcla aditiva encima del cuadro. Cantos nítidos: nada de
+// halo ni de resplandor alrededor (regla del show: ningún brillo difuso).
 
 export const VS_CHISPAS = /* glsl */ `#version 300 es
 precision highp float;
@@ -38,12 +39,10 @@ in vec3 vColor;
 uniform float uAlfa;
 out vec4 salida;
 void main() {
-  float a = exp(-vQ.y * vQ.y * 4.5);
-  float l = smoothstep(-1.0, 0.55, vQ.x) * (1.0 - smoothstep(0.55, 1.0, vQ.x));
-  float cabeza = exp(-pow((vQ.x - 0.6) * 3.0, 2.0) - vQ.y * vQ.y * 6.0);
-  float i = a * l * 0.65 + cabeza * 0.9;
-  // El centro tiende a blanco (como una chispa real), el borde conserva el color.
-  vec3 c = vColor * i + vec3(cabeza * 0.35) * length(vColor);
-  salida = vec4(c * uAlfa, 1.0);
+  // Ancho nítido (~1 px de canto) y largo con las puntas cortadas; la intensidad sube hacia la cabeza.
+  float a = 1.0 - smoothstep(0.45, 0.75, abs(vQ.y));
+  float l = smoothstep(-1.0, -0.8, vQ.x) * (1.0 - smoothstep(0.85, 1.0, vQ.x));
+  float i = a * l * (0.35 + 0.65 * smoothstep(-1.0, 0.7, vQ.x));
+  salida = vec4(vColor * i * uAlfa, 1.0);
 }
 `;

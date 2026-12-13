@@ -7,7 +7,7 @@
 //
 // Todas salen normalizadas a un pico fijo (≈ 0.9) y con el final fundido a cero: el nivel lo
 // deciden después el motor (calibración) y la botonera (volúmenes), no la síntesis.
-import { azar, cerrarBucle, curvaTanh, domar, escalarAPico, fundirFinal, qDb, rmsDe, picoDe } from './utiles.js';
+import { azar, ceder, cerrarBucle, curvaTanh, domar, escalarAPico, fundirFinal, qDb, repartidor, rmsDe, picoDe } from './utiles.js';
 
 const BUTTER = qDb(Math.SQRT1_2);   // Q (en dB, convención Web Audio) de un pasaaltos/pasabajos plano
 
@@ -149,8 +149,11 @@ export async function sintetizarSnare(sr, toma = 0) {
   return fundirFinal(escalarAPico(domar(out, 0.995, 0.8), 0.92), 0.05);
 }
 
-export function sintetizarSnares(sr) {
-  return Promise.all(TOMAS_SNARE.map((_, i) => sintetizarSnare(sr, i)));
+// De a una (con una pausa entre tomas): las cuatro juntas son ~10 ms seguidos en el hilo principal.
+export async function sintetizarSnares(sr) {
+  const tomas = [];
+  for (let i = 0; i < TOMAS_SNARE.length; i++) { tomas.push(sintetizarSnare(sr, i)); await ceder(); }
+  return Promise.all(tomas);
 }
 
 // ── SHAKER ────────────────────────────────────────────────────────────────────────────────────
@@ -160,11 +163,14 @@ export function sintetizarSnares(sr) {
 // ruido de menos de 1 ms con amplitud muy variable. Esa nube después resuena en la cáscara (dos
 // pasa-banda agudos que varían en cada toma) y se recorta abajo (HP ~4 kHz). Resultado: granos
 // audibles, no un "pfff" de ruido liso.
-function granos(sr, n, rnd, energiaDe, tasaDe, { variacion = 0.85 } = {}) {
+// `pausa` (opcional, ver utiles.repartidor): las texturas largas del sonajero (300 000 muestras) se
+// calculan en tramos que ceden el hilo, así el visual no se traba al arrancar.
+async function granos(sr, n, rnd, energiaDe, tasaDe, { variacion = 0.85, pausa = null } = {}) {
   const x = new Float32Array(n);
   let nivel = 0;
   let caida = 0;
   for (let i = 0; i < n; i++) {
+    if (pausa && (i & 8191) === 0) await pausa();
     const t = i / sr;
     const E = energiaDe(t);
     if (E > 1e-4 && rnd() < tasaDe(t, E) / sr) {
@@ -209,7 +215,7 @@ export async function sintetizarShakers(sr, cuantos = 8) {
     const tasaDe = (t, e) => tasa * Math.sqrt(e) + (t < 0.006 ? 3000 : 0);
     // Los picos se doman en la nube de granos (antes de la cáscara): así no aparecen productos de
     // intermodulación por debajo de los 4 kHz, que es lo que pasa si se recorta el sonido ya filtrado.
-    const x = domar(granos(sr, Math.ceil(dur * sr), rnd, E, tasaDe, { variacion: 0.7 }), 0.99, 0.8);
+    const x = domar(await granos(sr, Math.ceil(dur * sr), rnd, E, tasaDe, { variacion: 0.7 }), 0.99, 0.8);
     const out = await cascara(sr, x, rnd);
     // Sin recorte DESPUÉS de la cáscara: una tanh sobre el sonido ya filtrado genera diferencias de
     // frecuencia hasta 0 Hz (medido: −45 dBFS de grave en un shaker). Los picos ya están domados arriba.
@@ -235,23 +241,22 @@ function ruidoLento(rnd, hz, seg) {
   };
 }
 
-async function texturaSonajero(sr, seg, semilla, tasaBase, variacion) {
+async function texturaSonajero(sr, seg, semilla, tasaBase, variacion, pausa) {
   const cruce = 0.2;
   const rnd = azar(semilla);
   const total = seg + cruce;
   const deriva = ruidoLento(rnd, 2.2, total);
   const E = t => 0.45 + 0.55 * deriva(t);
-  const x = granos(sr, Math.ceil(total * sr), rnd, E, (t, e) => tasaBase * e, { variacion });
+  const x = await granos(sr, Math.ceil(total * sr), rnd, E, (t, e) => tasaBase * e, { variacion, pausa });
   const out = await cascara(sr, x, rnd, { f1: 5600, f2: 9200, corte: 3800 });
   // El filtro arranca "en frío": los primeros ms no son representativos, pero quedan dentro del cruce.
   return cerrarBucle(out, cruce);
 }
 
 export async function sintetizarSonajero(sr) {
-  const [ralo, denso] = await Promise.all([
-    texturaSonajero(sr, 6.0, 501, 70, 0.9),
-    texturaSonajero(sr, 5.3, 733, 1400, 0.8),
-  ]);
+  const pausa = repartidor(5);
+  const ralo = await texturaSonajero(sr, 6.0, 501, 70, 0.9, pausa);
+  const denso = await texturaSonajero(sr, 5.3, 733, 1400, 0.8, pausa);
   // Niveles por RMS (no por pico: la rala tiene picos sueltos altos con poca energía).
   ajustarRms(ralo, 0.05);
   ajustarRms(denso, 0.11);
@@ -337,9 +342,10 @@ export async function sintetizarRing(sr) {
   return escalarAPico(out, 0.9);
 }
 
-// ── RUIDO ROSADO (para el grave) ──────────────────────────────────────────────────────────────
-// Filtro de Paul Kellet (−3 dB/oct). Estéreo descorrelacionado y en bucle sin costura.
-export function ruidoRosado(sr, seg = 7, semilla = 4242) {
+// ── RUIDO ROSADO (para el pad) ────────────────────────────────────────────────────────────────
+// Filtro de Paul Kellet (−3 dB/oct). Estéreo descorrelacionado y en bucle sin costura. 3 s: es un
+// "aire" muy bajito debajo de las sierras (no se reconoce la vuelta) y se calcula en ~5 ms.
+export function ruidoRosado(sr, seg = 3, semilla = 4242) {
   const n = Math.ceil((seg + 0.2) * sr);
   const datos = [new Float32Array(n), new Float32Array(n)];
   for (let c = 0; c < 2; c++) {
@@ -362,11 +368,23 @@ export function ruidoRosado(sr, seg = 7, semilla = 4242) {
 }
 
 // Todo junto (en paralelo: cada OfflineAudioContext rinde en su propio hilo). Cada pieza por su
-// cuenta: si una falla (null + su error en `errores`), las demás igual quedan.
-export async function sintetizarTodo(sr) {
+// cuenta: si una falla (null + su error en `errores`), las demás igual quedan. Una vez por frecuencia
+// de muestreo: nada de esto se modifica después y un AudioBuffer sirve en cualquier contexto (las
+// pruebas crean decenas de motores).
+const memo = new Map();
+export function sintetizarTodo(sr) {
+  if (!memo.has(sr)) memo.set(sr, sintetizar(sr));
+  return memo.get(sr);
+}
+
+async function sintetizar(sr) {
   const piezas = { bombo: sintetizarBombo, snare: sintetizarSnares, shaker: sintetizarShakers, sonajero: sintetizarSonajero, ring: sintetizarRing };
   const nombres = Object.keys(piezas);
-  const res = await Promise.allSettled(nombres.map(k => piezas[k](sr)));
+  // Cada pieza arranca en su propia tarea (con una pausa entre una y otra): si arrancaran todas
+  // juntas, sus partes en JS (antes del primer render) se sumarían en una sola tarea larga.
+  const promesas = [];
+  for (const k of nombres) { promesas.push(piezas[k](sr)); await ceder(); }
+  const res = await Promise.allSettled(promesas);
   const out = { errores: {} };
   res.forEach((r, i) => {
     out[nombres[i]] = r.status === 'fulfilled' ? r.value : null;

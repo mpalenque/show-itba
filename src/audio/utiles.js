@@ -183,3 +183,38 @@ export function curvaSeguridad(codo = 0.9, techo = 0.99, n = 8193) {
 // Q de un biquad pasabajos de Web Audio: para lowpass/highpass el Q se expresa en dB (no es el Q
 // lineal de los libros). Esta ayuda convierte: Q lineal → dB.
 export const qDb = qLineal => 20 * Math.log10(Math.max(qLineal, 1e-4));
+
+// Paso suave (smoothstep) de 0 a 1 entre a y b.
+export function suave(a, b, x) {
+  const t = limitar((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+// Cede el hilo principal un instante. Con MessageChannel y no con setTimeout: Chrome lleva los
+// temporizadores de una pestaña de fondo a uno por segundo (la síntesis tardaría minutos) y anida
+// setTimeout(0) a 4 ms como mínimo.
+let canalCeder = null;
+const colaCeder = [];
+export function ceder() {
+  return new Promise(r => {
+    if (typeof MessageChannel !== 'function') { setTimeout(r, 0); return; }
+    if (!canalCeder) {
+      canalCeder = new MessageChannel();
+      canalCeder.port1.onmessage = () => { const f = colaCeder.shift(); if (f) f(); };
+    }
+    colaCeder.push(r);
+    canalCeder.port2.postMessage(0);
+  });
+}
+
+// Para trabajos largos en el hilo principal (síntesis al arrancar): devuelve una función que cede el
+// hilo cuando ya se trabajó `ms` seguidos. Así el visual sigue a 60 fps mientras se sintetiza.
+export function repartidor(ms = 5) {
+  const ahora = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  let t0 = ahora();
+  return async () => {
+    if (ahora() - t0 < ms) return;
+    await ceder();
+    t0 = ahora();
+  };
+}

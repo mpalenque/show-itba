@@ -1,47 +1,46 @@
 import { ESCENAS, IDS_ESCENA } from '../comun/config.js';
-import { Caminante } from './Caminante.js';
+import { Territorios } from './Territorios.js';
 import { esLocal, urlDeLocal } from '../comun/archivosLocales.js';
 import { SIN_SERVIDOR } from '../comun/modo.js';
 
-// LA MÁQUINA DE ESCENAS. Es la única que sabe del show: recibe los comandos de la botonera, mira lo
-// que ven las cámaras y decide qué se ve (arma `ev` para Render cada cuadro) y qué suena.
+// LA MÁQUINA DE ESCENAS. Es la única que sabe del show: recibe los comandos de la botonera (y del
+// controlador MIDI), mira lo que ven las cámaras y decide qué se ve (arma `ev` para Render cada
+// cuadro) y qué suena. La escaleta (ver DISENO / README):
 //
-//   0 Negro       fundido a negro, grave a 0, llamada cerrada.
-//   1 Horizontal  capa 'horizontal' (blanco y negro). La altura de la línea mueve el filtro del grave.
-//   2 Persona 1   capa nueva = elemento de la escena 2 a la izquierda de la COSTURA, que sigue a quien
-//                 camina (Caminante). El filtro del grave se abre a medida que avanza.
-//   3 Persona 2   igual con el elemento de la escena 3, encima del de la 2.
-//   4a Saltos     fondo = último elemento; salto a la izquierda = bombo, a la derecha = snare; cada
-//                 golpe abre una ranura donde asoma otro elemento.
-//   4b Llamada    se abre la ventana de la llamada; la mano de quien llama suena como shaker. Los
-//                 saltos siguen (config saltos.en4b).
+//   0 Negro    fundido a negro y silencio. Del apagón se vuelve acá (todo normal, pero en negro).
+//   1 Línea    se despliega una línea blanca desde el centro con un pad grave; el fader (MIDI o el
+//              de la botonera) la sube y la baja y cambia el TONO del pad (y su filtro).
+//   2 Entrada  la línea se va; quien entra primero trae el agua desde su lado, el segundo el fuego
+//              desde el suyo (Territorios.js); al cruzarse se mezclan y queda el silencio.
+//   3 Saltos   fondo = la mezcla (quieta); al caer de un salto: izquierda bombo, derecha snare, cada
+//              uno con un flash de su color.
+//   4 Llamada  suena el teléfono y se abre la llamada en el medio; la mano de quien llama = maracas.
+//   5 Final    la imagen se quiebra y crece una interferencia hasta el apagón total.
 //
 // Reglas de cambio de escena:
-//   · Si se pide una escena mientras una costura está a medio camino (2 o 3 sin terminar), la
-//     costura primero termina de cruzar rápido (0.6 s) y recién ahí se entra a la nueva.
-//   · Volver a apretar la escena en la que ya se está no hace nada (salvo 0): un doble toque sin
-//     querer en vivo no reinicia una persona a mitad de camino.
-//   · Ir a 1 desde cualquier escena que no sea 0 pasa por un negro corto.
+//   · Volver a apretar la escena en la que se está no hace nada (salvo 0, y 4 después de COLGAR, que
+//     reabre la llamada): un doble toque sin querer en vivo no reinicia nada.
+//   · Lo programado por una escena (el negro corto de ir a 1, el ring antes de abrir la llamada) se
+//     cancela al entrar a otra.
+//   · 3, 4 y 5 sin mezcla previa la arman (los territorios que faltan entran barriendo): nunca hay un
+//     fondo vacío en los saltos.
 
-const FUERA_IZQ = -0.08;
-const FUERA_DER = 1.08;
-// La línea con lado: +1 = la persona entró por la izquierda (lo nuevo a su izquierda, cruza hacia la
-// derecha); −1 = entró por la derecha. 0 = todavía no hay nadie (la línea espera afuera).
-const inicioDe = lado => (lado < 0 ? FUERA_DER : FUERA_IZQ);
-const finDe = lado => (lado < 0 ? FUERA_IZQ : FUERA_DER);
-const progresoDe = (x, lado) => (lado < 0 ? 1 - x : x);
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const suave = x => x * x * (3 - 2 * x);
 const NOMBRE = Object.fromEntries(ESCENAS.map(e => [e.id, e.nombre]));
+const MEDIDOR = ['fuego', 'agua', 'tierra', 'aire'];
+const BLANCO = [1, 1, 1];
 
 // Un número que va hacia un objetivo en un tiempo dado, con curva suave.
 class Valor {
   constructor(v = 0) { this.v = v; this.desde = v; this.hacia = v; this.dur = 0; this.t = 0; }
   a(hacia, seg = 0) {
+    if (!Number.isFinite(hacia)) return;
     if (!(seg > 0)) { this.v = this.desde = this.hacia = hacia; this.dur = 0; return; }
     if (hacia === this.hacia && (this.dur > 0 || this.v === hacia)) return;   // ya va (o ya está) ahí
     this.desde = this.v; this.hacia = hacia; this.dur = seg; this.t = 0;
   }
+  get quieto() { return this.dur === 0; }
   update(dt) {
     if (this.dur > 0) {
       this.t += dt;
@@ -54,37 +53,46 @@ class Valor {
 }
 
 export class Show {
-  constructor({ render, audio, esc, llamada, manos, enlace, config }) {
+  constructor({ render, audio, esc, llamada, manos, enlace, config, midi = null }) {
     this.render = render; this.audio = audio; this.esc = esc;
-    this.llamada = llamada; this.manos = manos; this.enlace = enlace;
+    this.llamada = llamada; this.manos = manos; this.enlace = enlace; this.midi = midi;
     this.cfg = config;
     this.t = 0;
     this.escena = '0';
     this.escenaT0 = 0;
     this.base = 'negro';
-    this.nuevo = null;
-    this.costura = this._costuraQuieta();
-    this.caminante = new Caminante();
-    this.caminanteId = null;
-    this.pendiente = null;
+    this.terr = new Territorios(config);
+    this.verTerritorios = false;   // en 1 no se ven (es la línea sola)
+    this.lineaEspera = false;      // escena 2 con lineaSeVa 'entrada': la línea se va cuando entra alguien
     this.programados = [];
     this.fundido = new Valor(1);
+    this.despliegue = new Valor(0);
+    this.ambiente = new Valor(0);  // ganancia de los sonidos de los territorios según la escena
     this.abre = new Valor(0);
     this.llamadaAbierta = false;
     this.ringOn = false;
-    this.destello = 0;
+    this.ringVis = 0;              // la línea del ring que se ve (se sostiene/apaga al abrirse: ver update)
     this.destelloLlamada = 0;
     this.golpes = [];
     this.energia = [0, 0, 0, 0];
+    this.flashHasta = -1;
+    this.flashColor = BLANCO;
+    this.colores = { bombo: BLANCO, snare: BLANCO };
     this.altura = cfgNum(config?.horizontal?.altura, 0.5);
     this.alturaManual = this.altura;
-    this.alturaForzada = false;     // un movimiento del fader de altura mientras la config dice 'auto'
-    this.corte = 0.3;
+    this.alturaForzada = false;    // un movimiento del fader de altura mientras la config dice 'auto'
+    this.finalT0 = null;
+    this.previaFinal = null;       // de qué escena se vino al final (para los saltos)
+    this.apagado = false;
+    this.quiebre = 0;
+    this.interf = 0;
+    this.zonasClave = '';
     this.controles = 0;
     this.videoActual = null;
     this.marcas = { estado: 0, vision: 0, mini: 0, miniLl: 0, shaker: 0 };
     this.lienzoLl = null;
     this.elementosCargados = [];
+    this.medidores = {};
     if (config) this.setConfig(config);
   }
 
@@ -99,7 +107,9 @@ export class Show {
       if (cfg.horizontal.modo === 'manual') this.alturaManual = this.altura;   // sin salto
     }
     this.cfg = cfg;
-    try { this.render.setEscala(cfg.render.escala); } catch (e) { console.warn('[show] escala', e); }
+    this.terr.setConfig(cfg);
+    this.colores = { bombo: colorDe(cfg.saltos.colorBombo), snare: colorDe(cfg.saltos.colorSnare) };
+    try { this.render.setEscala?.(cfg.render.escala); } catch (e) { console.warn('[show] escala', e); }
     cfg.elementos.forEach((el, i) => {
       const clave = `${el.nombre}|${el.archivo}`;
       if (this.elementosCargados[i] === clave) return;
@@ -107,7 +117,7 @@ export class Show {
       // Un archivo cargado en el navegador (modo sin servidor) se pasa como blob:.
       const archivo = esLocal(el.archivo) ? urlDeLocal(el.archivo).then(u => u ?? el.archivo) : Promise.resolve(el.archivo);
       archivo
-        .then(a => { if (this.elementosCargados[i] === clave) return this.render.cargarElemento(i, { nombre: el.nombre, archivo: a }); })
+        .then(a => { if (this.elementosCargados[i] === clave) return this.render.cargarElemento?.(i, { nombre: el.nombre, archivo: a }); })
         .catch(e => console.warn('[show] elemento', i, e));
     });
     for (const m of [this.audio, this.esc, this.llamada, this.manos]) {
@@ -117,41 +127,41 @@ export class Show {
 
   // ── Comandos de la botonera ────────────────────────────────────────────────────────────────
   comando(m) {
-    if (m.t === 'escena') { this.entrar(String(m.id)); return; }
-    if (m.t !== 'accion') return;
-    const c = this.costura;
-    const enCurso = this.nuevo && !c.completa;
+    if (m?.t === 'escena') { this.entrar(String(m.id)); return; }
+    if (m?.t !== 'accion') return;
     switch (m.a) {
-      case 'barrido':
-        if (!enCurso) { this.evento('aviso', 'No hay una línea cruzando'); break; }
-        if (!c.lado) { c.lado = 1; c.x = inicioDe(1); }
-        c.modo = 'barrido'; c.bDesde = c.x; c.bT = 0;
-        c.bDur = Math.max(0.6, this.cfg.costura.barridoSeg * Math.abs(finDe(c.lado) - c.bDesde) / (FUERA_DER - FUERA_IZQ));
-        this.evento('aviso', 'Barrido automático');
+      case 'paso':
+      case 'barrido':     // el nombre de v2: una botonera vieja lo sigue mandando
+        this._enEntrada('PASO AUTO', () => this.terr.paso());
         break;
-      case 'completar':
-        if (!enCurso) { this.evento('aviso', 'No hay una línea cruzando'); break; }
-        this.completar(1.0);
-        break;
-      case 'costura':
-        if (!enCurso) { this.evento('aviso', 'No hay una línea cruzando'); break; }
-        if (!Number.isFinite(m.x) || c.modo === 'completando') break;   // completando dura < 1 s
-        // El fader va de izquierda a derecha de la pantalla: sin persona todavía, lo nuevo entra por la izquierda.
-        if (!c.lado) { c.lado = 1; c.x = inicioDe(1); }
-        c.modo = 'manual'; c.manualX = clamp(m.x, FUERA_IZQ, FUERA_DER);
-        break;
-      case 'seguir':
-        if (enCurso && c.modo !== 'persona' && c.modo !== 'completando') { c.modo = 'persona'; this.caminante.reiniciar(); }
+      case 'mezclar': this._enEntrada('MEZCLAR', () => this.terr.mezclar()); break;
+      case 'reiniciar': this._enEntrada('REINICIAR', () => this.terr.reiniciar()); break;
+      case 'seguir': this._enEntrada('SEGUIR PERSONAS', () => this.terr.seguir()); break;
+      case 'territorio':
+        if (!Number.isFinite(m.x)) break;
+        this._enEntrada('El deslizador', () => this.terr.manual(m.cual === 'B' ? 'B' : 'A', m.x));
         break;
       case 'golpe':
         if (m.s === 'bombo' || m.s === 'snare') this.golpe(m.s, this._xManual(m.s), 0.9, true);
-        else if (m.s === 'shaker') this.golpeShaker(0.85, null, true);
+        else if (m.s === 'shaker') this.golpeShaker(0.85, true);
         break;
       case 'ring': this.ring(!!m.on); break;
       case 'atender':
-        if (this.escena === '4b') this.abrirLlamada(); else this.entrar('4b');
+        // En el final la llamada es parte del caos: se abre ahí mismo (pasar a la 4 cancelaría el
+        // quiebre); después del apagón no hace nada (sólo una escena lo levanta, ver DISENO).
+        if (this.escena === '5') {
+          if (this.apagado) this.evento('aviso', 'Apagón: apretá una escena para volver');
+          else this.abrirLlamada();
+          break;
+        }
+        // Abre ya, sin esperar el ring (desde otra escena, pasa a la 4 y abre sin que suene).
+        if (this.escena !== '4') { this._sinRing = true; this.entrar('4'); this._sinRing = false; }
+        if (this.escena === '4' && !this.apagado) this.abrirLlamada();
         break;
-      case 'colgar': this.cerrarLlamada(); break;
+      case 'colgar':
+        this.cerrarLlamada();
+        this.ring(false);
+        break;
       case 'altura':
         if (m.auto) { this.alturaForzada = false; break; }
         if (!Number.isFinite(m.v)) break;
@@ -160,127 +170,148 @@ export class Show {
         break;
       case 'audio': this.audio.reanudar?.(); break;
       case 'recargar': this._recargar(); break;
+      case 'completar':
+      case 'costura':
+        this.evento('aviso', `«${m.a}» ya no existe: usá MEZCLAR o los deslizadores A/B (recargá la botonera)`);
+        break;
       default: break;
     }
+  }
+
+  // Las acciones de los territorios sólo tienen sentido en la escena 2.
+  _enEntrada(que, fn) {
+    if (this.escena !== '2') { this.evento('aviso', `${que}: sólo en la escena 2 · ${NOMBRE['2']}`); return; }
+    const txt = fn();
+    if (typeof txt === 'string' && txt) this.evento('aviso', txt);
   }
 
   // ── Escenas ────────────────────────────────────────────────────────────────────────────────
   entrar(id) {
     if (!IDS_ESCENA.includes(id)) return;
     this.tocado = true;
-    // Después de COLGAR, el botón 4B vuelve a abrir la llamada.
-    if (id === '4b' && this.escena === '4b' && !this.pendiente && !this.llamadaAbierta) { this.abrirLlamada(); return; }
-    if (id === this.escena && id !== '0' && !this.pendiente) { this.evento('aviso', `Ya está en ${id} · ${NOMBRE[id]}`); return; }
-    // Lo programado por la escena anterior (el negro corto de ir a 1) no puede pisar a esta.
+    // Después de COLGAR, el botón 4 vuelve a abrir la llamada.
+    if (id === '4' && this.escena === '4' && !this.llamadaAbierta && !this._ringProgramado()) { this.abrirLlamada(); return; }
+    if (id === this.escena && id !== '0') { this.evento('aviso', `Ya está en ${id} · ${NOMBRE[id]}`); return; }
+    const previa = this.escena;
     this.programados.length = 0;
-    // Desde NEGRO, una costura que quedó a medio camino se descarta (no se completa a ciegas): la
-    // escena que se pide arranca limpia sobre el fondo que había.
-    if (this.escena === '0' && this.nuevo && !this.costura.completa) {
-      this.nuevo = null;
-      this.costura = this._costuraQuieta();
-      this.caminanteId = null;
-    }
-    // Una costura a medio camino termina de cruzar antes de pasar a otra escena que la necesita terminada.
-    if (this.nuevo && !this.costura.completa && ['2', '3', '4a', '4b'].includes(id)) {
-      this.pendiente = id;
-      this.completar(0.6);
-      return;
-    }
-    this.pendiente = null;
     this.escena = id;
     this.escenaT0 = this.t;
     this.evento('escena', `Escena ${id} · ${NOMBRE[id]}`);
-    const nivelGrave = cfgNum(this.cfg.escenas.grave[id], 0);
+    // Del apagón se vuelve a la normalidad: el audio se des-apaga y el quiebre (tapado por el negro)
+    // se va de una; de un final a medio camino, el quiebre y la interferencia se van rápido (update).
+    if (this.apagado) {
+      this.apagado = false;
+      this.quiebre = 0;
+      this.interf = 0;
+      this.audio.apagar?.(false);
+    }
+    this.finalT0 = null;
+    const cfg = this.cfg;
+    const D = Math.max(0.05, cfgNum(cfg.horizontal.despliegueSeg, 1.6));
+    const pad = clamp(cfgNum(cfg.escenas.grave[id], 0));
 
     switch (id) {
       case '0':
         this.fundido.a(1, 1.5);
-        this.audio.grave?.objetivo(0, 2);
+        this.audio.grave?.objetivo(pad, 1.5);
+        this.ambiente.a(0, 1.5);
+        this.lineaEspera = false;
         this.cerrarLlamada();
         this.ring(false);
         break;
       case '1': {
-        const poner = () => { this.base = 'horizontal'; this.nuevo = null; this.costura = this._costuraQuieta(); };
-        if (this.fundido.v > 0.97) { poner(); this.fundido.a(0, 2.5); }
-        else this._conFundido(poner);
-        this.audio.grave?.objetivo(nivelGrave, 4);
+        const poner = () => {
+          this.base = 'horizontal';
+          this.terr.reiniciar();
+          this.verTerritorios = false;
+          this.despliegue.a(0, 0);
+          this.despliegue.a(1, D);
+          this.audio.grave?.objetivo(pad, D);
+          this.fundido.a(0, 0.25);
+        };
+        this.ambiente.a(0, 0.4);
+        this.lineaEspera = false;
         this.cerrarLlamada();
+        this.ring(false);
+        // Desde negro se despliega ya; desde otra escena, primero un negro corto.
+        if (this.fundido.v > 0.97) poner(); else this._conFundido(poner);
         break;
       }
-      case '2':
-      case '3': {
-        const el = id === '2' ? this.cfg.escenas.e2.elemento : this.cfg.escenas.e3.elemento;
-        this.nuevo = `e${clamp(Math.round(cfgNum(el, 0)), 0, 3)}`;
-        // Repetir una escena (2 → 0 → 2, 3 → 4a → 3) no puede desplegar el elemento sobre sí mismo:
-        // se despliega sobre lo que había antes de esa escena.
-        if (this.base === this.nuevo) {
-          const previa = id === '3' ? `e${clamp(Math.round(cfgNum(this.cfg.escenas.e2.elemento, 0)), 0, 3)}` : 'horizontal';
-          this.base = previa !== this.nuevo ? previa : 'horizontal';
+      case '2': {
+        // Entrar a 2 siempre arranca los territorios limpios.
+        this.terr.reiniciar();
+        this.verTerritorios = true;
+        const deNegro = this.fundido.v > 0.97;
+        this.fundido.a(0, deNegro ? 1.0 : 0.6);
+        this.ambiente.a(1, 0.5);
+        this.cerrarLlamada();
+        this.ring(false);
+        // Viniendo de negro la línea no reaparece (ni para irse ni para quedarse esperando: el pad ya se
+        // fue en el 0, así que con lineaSeVa 'entrada' quedaba una línea muda).
+        if (deNegro) this.despliegue.a(0, 0);
+        if (cfg.entrada.lineaSeVa === 'entrada' && this.despliegue.v > 0.001) {
+          this.lineaEspera = true;     // el pad y la línea quedan hasta que entra alguien
+        } else this._replegar(id);
+        break;
+      }
+      case '3':
+      case '4':
+      case '5': {
+        if (!this.terr.mezclado) this.terr.mezclar(cfgNum(cfg.entrada.mezclaSeg, 2.5) / 2);
+        this.verTerritorios = true;
+        this.fundido.a(0, 1.0);
+        this.ambiente.a(0, 2);
+        this._replegar(id);
+        if (id === '3') { this.cerrarLlamada(); this.ring(false); }
+        if (id === '4' && !this.llamadaAbierta) {
+          const r = this._sinRing ? 0 : Math.max(0, cfgNum(cfg.llamada.ringSeg, 4));
+          if (r > 0) { this.ring(true); this._programar(r, () => this.abrirLlamada(), 'abrir'); }
+          else this.abrirLlamada();
         }
-        this.costura = { x: FUERA_IZQ, lado: 0, modo: 'persona', completa: false, manualX: FUERA_IZQ, perdidoT: 0 };
-        this.caminante.reiniciar();
-        this.caminanteId = null;
-        this.fundido.a(0, 1.2);
-        this.audio.grave?.objetivo(nivelGrave, 3);
-        this.cerrarLlamada();
+        if (id === '5') {
+          // La llamada (si estaba abierta) sigue durante el quiebre: es parte del caos.
+          this.ring(false);
+          this.previaFinal = previa;
+          this.finalT0 = this.t;
+        }
         break;
       }
-      case '4a':
-        this.fundido.a(0, 1.0);
-        this.audio.grave?.objetivo(nivelGrave, 3);
-        this.cerrarLlamada();
-        break;
-      case '4b':
-        this.fundido.a(0, 1.0);
-        this.audio.grave?.objetivo(nivelGrave, 3);
-        this.abrirLlamada();
-        break;
       default: break;
     }
   }
 
-  completar(seg) {
-    const c = this.costura;
-    if (!this.nuevo || c.completa) return;
-    if (c.modo === 'completando' && c.cDur <= seg) return;
-    if (!c.lado) { c.lado = 1; c.x = inicioDe(1); }
-    c.modo = 'completando';
-    c.cDesde = c.x;
-    c.cT = 0;
-    c.cDur = Math.max(0.2, seg * Math.abs(finDe(c.lado) - c.cDesde) / (FUERA_DER - 0.5));
+  // La línea se repliega hacia el centro y el pad baja al nivel de la escena, en el mismo tiempo.
+  _replegar(id) {
+    const D = Math.max(0.05, cfgNum(this.cfg.horizontal.despliegueSeg, 1.6));
+    this.lineaEspera = false;
+    this.despliegue.a(0, D);
+    this.audio.grave?.objetivo(clamp(cfgNum(this.cfg.escenas.grave[id], 0)), D);
   }
-
-  _terminarCostura() {
-    // La capa nueva pasa a ser el fondo: el estado queda simple (una sola capa, sin costura).
-    this.base = this.nuevo ?? this.base;
-    this.nuevo = null;
-    this.costura = this._costuraQuieta();
-    this.caminanteId = null;
-    if (this.pendiente) { const p = this.pendiente; this.pendiente = null; this.entrar(p); }
-  }
-
-  _costuraQuieta() { return { x: FUERA_DER, lado: 1, modo: 'quieta', completa: true, manualX: FUERA_DER, perdidoT: 0 }; }
 
   _conFundido(fn) {
     this.fundido.a(1, 0.35);
-    this._programar(0.37, () => { fn(); this.fundido.a(0, 0.9); });
+    this._programar(0.37, () => fn());
   }
 
-  _programar(seg, fn) { this.programados.push({ en: this.t + seg, fn }); }
+  _programar(seg, fn, tipo = '') { this.programados.push({ en: this.t + seg, fn, tipo }); }
+  _ringProgramado() { return this.programados.some(p => p.tipo === 'abrir'); }
 
   // ── Llamada ────────────────────────────────────────────────────────────────────────────────
   abrirLlamada() {
-    this.llamadaAbierta = true;
+    this.programados = this.programados.filter(p => p.tipo !== 'abrir');
     this.ring(false);
+    if (this.llamadaAbierta) return;
+    this.llamadaAbierta = true;
     // Se abre de verdad cuando hay video (ver update): mientras tanto late una línea en el centro.
     if (this.llamada.video) this.abre.a(1, 1.4);
     this.evento('aviso', this.llamada.video ? 'Llamada abierta' : 'Llamada: esperando video…');
   }
 
-  cerrarLlamada() {
+  cerrarLlamada(seg = 0.8) {
+    this.programados = this.programados.filter(p => p.tipo !== 'abrir');
     if (!this.llamadaAbierta && this.abre.v < 0.001) return;
     this.llamadaAbierta = false;
-    this.abre.a(0, 0.8);
+    this.abre.a(0, seg);
   }
 
   ring(on) {
@@ -291,244 +322,276 @@ export class Show {
   }
 
   // ── Golpes ─────────────────────────────────────────────────────────────────────────────────
+  // Cuándo suenan los saltos (los golpes manuales suenan siempre, salvo en el apagón).
+  _saltosSuenan() {
+    const s = this.cfg.saltos;
+    if (!s.activo || this.apagado) return false;
+    switch (this.escena) {
+      case '2': return !!s.trasMezcla && this.terr.mezclaCompleta;
+      case '3': return true;
+      case '4': return !!s.enLlamada;
+      case '5': return !!s.enLlamada || this.previaFinal === '3';
+      default: return false;
+    }
+  }
+
   salto(ev) {
-    const cfg = this.cfg.saltos;
-    const vale = cfg.activo && (this.escena === '4a' || (this.escena === '4b' && cfg.en4b));
-    if (!vale) return;
-    if (ev.lado !== 'bombo' && ev.lado !== 'snare') return;
-    this.golpe(ev.lado, clamp(cfgNum(ev.xPantalla, ev.lado === 'bombo' ? 0.25 : 0.75), 0.03, 0.97), clamp(cfgNum(ev.fuerza, 0.8), 0.35, 1), false, ev.id);
+    if (!this._saltosSuenan()) return;
+    if (ev?.lado !== 'bombo' && ev?.lado !== 'snare') return;
+    const x = clamp(cfgNum(ev.xPantalla, ev.lado === 'bombo' ? 0.25 : 0.75), 0.03, 0.97);
+    this.golpe(ev.lado, x, clamp(cfgNum(ev.fuerza, 0.8), 0.35, 1), false, ev.id);
   }
 
   golpe(tipo, x, fuerza, manual = false, id = null) {
+    if (this.apagado) { if (manual) this.evento('aviso', 'Apagón: apretá una escena para volver'); return; }
     this.audio.golpe?.(tipo, fuerza);
-    // BANG: la pantalla se invierte un instante (un solo disparo de estrobo).
+    // BANG: la pantalla se invierte un instante, teñida del color de ese golpe (un solo disparo).
     const flash = Math.max(0, cfgNum(this.cfg.saltos.flashMs, 90)) / 1000;
-    if (flash > 0) this.invertirHasta = this.t + flash;
-    // Opcional (saltos.ranura): además, la ranura con otro elemento (el efecto anterior).
+    if (flash > 0) { this.flashHasta = this.t + flash; this.flashColor = this.colores[tipo] ?? BLANCO; }
+    // Opcional (saltos.ranura): además, una ranura con otro elemento.
     if (this.cfg.saltos.ranura) {
-      const capaIdx = clamp(Math.round(cfgNum(this.cfg.escenas.e4a[tipo], tipo === 'bombo' ? 2 : 3)), 0, 3);
+      const capaIdx = clamp(Math.round(cfgNum(this.cfg.escenas.ranura[tipo], tipo === 'bombo' ? 2 : 3)), 0, 3);
       this.golpes.push({ x, t0: this.t, fuerza, capa: `e${capaIdx}`, tipo });
       if (this.golpes.length > 6) this.golpes.shift();
     }
     this.evento(tipo, `${tipo === 'bombo' ? 'BOMBO' : 'SNARE'}${manual ? ' (manual)' : ` · persona ${id ?? '?'}`}`, { x, fuerza });
   }
 
-  golpeMano({ fuerza = 0.7, x, y } = {}) {
+  golpeMano({ fuerza = 0.7 } = {}) {
     if (!this._shakerVale()) return;
-    this.golpeShaker(clamp(fuerza, 0.2, 1), Number.isFinite(x) ? { x, y } : null, false);
+    this.golpeShaker(clamp(cfgNum(fuerza, 0.7), 0.2, 1), false);
   }
 
-  golpeShaker(fuerza, mano, manual) {
+  golpeShaker(fuerza, manual) {
+    if (this.apagado) { if (manual) this.evento('aviso', 'Apagón: apretá una escena para volver'); return; }
     this.audio.golpe?.('shaker', fuerza);
     this.destelloLlamada = Math.max(this.destelloLlamada, 0.25 + 0.6 * fuerza);
-    const p = mano ? this._manoAPantalla(mano.x, mano.y) : this._centroLlamada();
-    void p;   // (sin chispas: nada de brillos; el borde de la ventana marca el golpe)
-    // A la botonera, como mucho ~8 por segundo (un shaker rápido manda muchos).
+    // A la botonera, como mucho ~8 por segundo (unas maracas rápidas mandan muchos).
     if (manual || this.t - this.marcas.shaker > 0.12) {
       this.marcas.shaker = this.t;
-      this.evento('shaker', manual ? 'SHAKER (manual)' : 'SHAKER · mano', { fuerza });
+      this.evento('shaker', manual ? 'MARACAS (manual)' : 'MARACAS · mano', { fuerza });
     }
   }
 
+  // Las maracas suenan con la llamada abierta (en 4, y en 5 hasta el apagón: son parte del caos).
   _shakerVale() {
-    return this.cfg.shaker.activo && this.escena === '4b' && this.llamadaAbierta && this.abre.v > 0.5;
+    return this.cfg.shaker.activo && !this.apagado && (this.escena === '4' || this.escena === '5')
+      && this.llamadaAbierta && this.abre.v > 0.5;
   }
 
   // x de pantalla para un golpe manual: la persona de ese lado si hay una, si no el centro del lado.
   _xManual(tipo) {
     const div = this.cfg.saltos.division;
     const izq = (tipo === 'bombo') !== this.cfg.saltos.invertir;
-    const lado = (this.esc.personas ?? []).filter(p => Number.isFinite(p.xPantalla) && (izq ? p.xPantalla < div : p.xPantalla >= div));
+    const lado = (this.esc.personas ?? []).filter(p => Number.isFinite(p?.xPantalla) && (izq ? p.xPantalla < div : p.xPantalla >= div));
     if (lado.length) return clamp(lado[0].xPantalla, 0.03, 0.97);
     return izq ? div / 2 : (1 + div) / 2;
   }
 
-  _manoAPantalla(x, y) {
-    const r = this.render.rectLlamada;
-    if (!r) return null;
-    const { l, r: rr, t, b } = this.cfg.llamada.recorte;
-    let u = (x - l) / Math.max(0.05, 1 - l - rr);
-    const v = (y - t) / Math.max(0.05, 1 - t - b);
-    if (this.cfg.llamada.espejo) u = 1 - u;
-    if (u < -0.05 || u > 1.05 || v < -0.05 || v > 1.05) return null;
-    return { x: r.x0 + clamp(u) * (r.x1 - r.x0), y: r.y0 + clamp(v) * (r.y1 - r.y0) };
-  }
-
-  _centroLlamada() {
-    const r = this.render.rectLlamada;
-    return r ? { x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 } : { x: 0.5, y: 0.5 };
+  // ── Final ──────────────────────────────────────────────────────────────────────────────────
+  _apagon() {
+    this.apagado = true;
+    this.fundido.a(1, 0);
+    this.audio.apagar?.(true);
+    this.programados.length = 0;
+    this.llamadaAbierta = false;
+    this.abre.a(0, 0);
+    this.ring(false);
+    this.quiebre = 1;
+    this.interf = 0;
+    this.flashHasta = -1;
+    this.golpes.length = 0;
+    this.evento('aviso', 'APAGÓN');
   }
 
   // ── Restaurar (la salida se recargó en medio del show) ─────────────────────────────────────
   restaurar(p) {
     if (!p || !IDS_ESCENA.includes(p.escena)) return;
     const capa = v => (v === 'negro' || v === 'horizontal' || /^e[0-3]$/.test(v ?? '') ? v : null);
-    this.escena = p.escena;
+    const cfg = this.cfg;
+    const id = p.escena;
+    this.escena = id;
     this.escenaT0 = this.t;
-    this.base = capa(p.base) ?? 'negro';
-    this.nuevo = capa(p.nuevo);
-    if (this.nuevo && !p.completa) {
-      const x = clamp(cfgNum(p.costuraX, FUERA_IZQ), FUERA_IZQ, FUERA_DER);
-      const lado = p.lado === -1 || p.lado === 1 ? p.lado : 0;
-      this.costura = { x: lado ? x : FUERA_IZQ, lado, modo: 'persona', completa: false, manualX: x, perdidoT: 0 };
-      // Si estaba terminando sola (barrido, completar, o yendo a otra escena), que termine.
-      if (IDS_ESCENA.includes(p.pendiente)) this.pendiente = p.pendiente;
-      if (this.pendiente || p.modo === 'barrido' || p.modo === 'completando') this.completar(0.8);
-    } else {
-      if (this.nuevo) this.base = this.nuevo;
-      this.nuevo = null;
-      this.costura = this._costuraQuieta();
-    }
-    this.fundido.a(p.escena === '0' ? 1 : 0, 0);
-    this.audio.grave?.objetivo(cfgNum(this.cfg.escenas.grave[p.escena], 0), 1.5);
-    this.llamadaAbierta = !!p.llamadaAbierta && p.escena === '4b';
+    this.programados.length = 0;
+    const desp = id === '0' ? 0 : clamp(cfgNum(Number(p.despliegue), 0));
+    this.despliegue.a(desp, 0);
+    this.base = capa(p.base) ?? (desp > 0 ? 'horizontal' : 'negro');
+    this.terr.restaurar({ territorios: p.territorios, mezclado: p.mezclado === true });
+    // Los saltos, la llamada y el final nunca quedan sin fondo.
+    if (['3', '4', '5'].includes(id) && !this.terr.mezclado) this.terr.mezclaYa();
+    this.verTerritorios = id !== '1' && id !== '0';
+    this.lineaEspera = id === '2' && desp > 0 && cfg.entrada.lineaSeVa === 'entrada' && !this.terr.activo;
+    this.fundido.a(id === '0' ? 1 : 0, 0);
+    // En 1 la línea siempre se ve (una foto sacada en el negro corto antes de desplegarla traía 'negro');
+    // en 2–5 una línea a medio replegar termina de irse (si no, quedaba a medias para siempre).
+    if (id === '1') { this.base = 'horizontal'; this.despliegue.a(1, Math.max(0.05, cfgNum(cfg.horizontal.despliegueSeg, 1.6)) * (1 - desp)); }
+    if (id !== '0' && id !== '1' && desp > 0 && !this.lineaEspera) this._replegar(id);
+    const padId = this.lineaEspera ? '1' : id;
+    this.audio.grave?.objetivo(clamp(cfgNum(cfg.escenas.grave[padId], 0)), 1.5);
+    this.ambiente.a(id === '2' ? 1 : 0, 0.5);
+    this.llamadaAbierta = !!p.llamadaAbierta && (id === '4' || id === '5');
     if (this.llamadaAbierta && this.llamada.video) this.abre.a(1, 0);
-    this.evento('aviso', `Salida recargada: retomo la escena ${p.escena}`);
+    if (id === '5') {
+      this.previaFinal = IDS_ESCENA.includes(p.previaFinal) ? p.previaFinal : '4';
+      if (p.apagado === true) this._apagon();
+      else this.finalT0 = this.t - clamp(cfgNum(Number(p.finalSeg), 0), 0, Math.max(0.5, cfgNum(cfg.final.seg, 10)));
+    }
+    this.evento('aviso', `Salida recargada: retomo la escena ${id}${this.apagado ? ' (apagada)' : ''}`);
   }
 
   // ── Cuadro ─────────────────────────────────────────────────────────────────────────────────
   update(dt) {
+    dt = Number.isFinite(dt) ? clamp(dt, 0, 0.1) : 0;
     this.t += dt;
     const t = this.t;
     const cfg = this.cfg;
 
-    for (const p of this.programados.filter(x => x.en <= t)) { try { p.fn(); } catch (e) { console.error(e); } }
-    this.programados = this.programados.filter(x => x.en > t);
+    if (this.programados.length) {
+      const ya = this.programados.filter(x => x.en <= t);
+      this.programados = this.programados.filter(x => x.en > t);
+      for (const p of ya) { try { p.fn(); } catch (e) { console.error(e); } }
+    }
 
     this.fundido.update(dt);
-    this._actualizarCostura(dt);
+    this.despliegue.update(dt);
+    this.ambiente.update(dt);
 
-    // Horizontal: deriva lenta (suma de dos senos) o el fader.
+    // La línea: el fader (con un suavizado chico, configurable: tiene que seguirlo sin retraso
+    // visible) o una deriva lenta (suma de dos senos). La altura mueve el tono y el filtro del pad.
     const manual = cfg.horizontal.modo === 'manual' || this.alturaForzada;
-    const f = Math.max(0.001, cfg.horizontal.velocidad);
+    const f = Math.max(0.001, cfgNum(cfg.horizontal.velocidad, 0.06));
     const auto = 0.5 + 0.33 * (0.62 * Math.sin(t * 2 * Math.PI * f * 0.5) + 0.38 * Math.sin(t * 2 * Math.PI * f * 1.13 + 1.3));
     const objAltura = manual ? this.alturaManual : auto;
-    this.altura += (objAltura - this.altura) * (1 - Math.exp(-dt / 0.3));
+    const tau = Math.max(0.001, cfgNum(cfg.horizontal.suavizado, 0.04));
+    this.altura += (objAltura - this.altura) * (1 - Math.exp(-dt / tau));
+    if (!Number.isFinite(this.altura)) this.altura = 0.5;
+    this.audio.grave?.tono?.(this.altura);
+    this.audio.grave?.corte?.(this.altura);
 
-    // Grave: el filtro sigue a la horizontal; en 2 y 3 se abre a medida que la persona avanza.
-    let objCorte = this.altura;
-    const avance = this.nuevo ? (this.costura.lado ? clamp(progresoDe(this.costura.x, this.costura.lado)) : 0) : 1;
-    if (this.escena === '2') objCorte = this.altura + (1 - this.altura) * avance;
-    else if (this.escena === '3') objCorte = 0.55 + 0.45 * avance;
-    else if (this.escena === '4a' || this.escena === '4b') objCorte = 1;
-    this.corte += (objCorte - this.corte) * (1 - Math.exp(-dt / 0.6));
-    this.audio.grave?.corte(this.corte);
+    // Escena 2: la línea que esperaba se va cuando entra alguien; replegada, el fondo queda negro.
+    if (this.lineaEspera && this.escena === '2' && this.terr.activo) this._replegar('2');
+    if (this.escena !== '0' && this.escena !== '1' && this.despliegue.quieto && this.despliegue.v <= 1e-4) this.base = 'negro';
+
+    // Territorios (en 0 quedan congelados: no siguen a nadie a oscuras). Su reloj sigue igual: una
+    // mezcla pedida después (3 directo desde 1) cuenta el vapor y el silencio desde ese momento.
+    if (this.verTerritorios && this.escena !== '0') this.terr.update(dt, t, this.esc.personas ?? [], cfg);
+    else this.terr.t = t;
+
+    // Final: el quiebre acelera hasta el apagón; la interferencia crece con él (un poco adelante).
+    if (this.escena === '5' && this.finalT0 != null && !this.apagado) {
+      const k = clamp((t - this.finalT0) / Math.max(0.5, cfgNum(cfg.final.seg, 10)));
+      this.quiebre = k * k;
+      this.interf = Math.pow(k, 1.4);
+      if (k >= 1) this._apagon();
+    } else if (!this.apagado) {
+      // Se salió del final antes del apagón: se van en 0.3 s (sin corte seco).
+      this.quiebre = Math.max(0, this.quiebre - dt / 0.3);
+      this.interf = Math.max(0, this.interf - dt / 0.3);
+    }
+    this.audio.interferencia?.(this.apagado ? 0 : this.interf);
 
     // Llamada: si se pidió abrir y llegó el video, se abre; si el video se cae, se cierra la ventana.
     const video = this.llamada.video;
     if (video !== this.videoActual) {
       this.videoActual = video;
-      this.render.setVideoLlamada(video);
+      this.render.setVideoLlamada?.(video);
     }
-    // Las manos se buscan sólo cuando sirven (4b, el ring, o en negro para probar antes de empezar):
-    // MediaPipe comparte la GPU con YOLO y el render, y en 2/3/4a la detección de personas es lo que importa.
-    if (video && (this.escena === '4b' || this.escena === '0' || this.ringOn || this.llamadaAbierta)) {
+    // Las manos se buscan sólo cuando sirven (4, el ring, la llamada abierta —también en 5—, o en negro
+    // para probar antes de empezar): MediaPipe comparte la GPU con YOLO y el render.
+    if (video && (this.escena === '4' || this.escena === '0' || this.ringOn || this.llamadaAbierta)) {
       this.manos.procesar?.(video, performance.now());
     }
     if (this.llamadaAbierta && video) this.abre.a(1, 1.4);
     else if (!video && this.abre.hacia > 0) this.abre.a(0, 0.5);
     this.abre.update(dt);
     const pulso = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 1.1);
-    const ringVis = this.ringOn ? 0.45 + 0.55 * pulso * pulso
+    const ringObj = this.ringOn ? 0.45 + 0.55 * pulso * pulso
       : (this.llamadaAbierta && !video ? 0.25 + 0.3 * pulso : 0);
-    this.audio.sonajero?.(this._shakerVale() ? (this.manos.sonajero ?? 0) : 0);
+    // Al terminar el ring y abrirse la llamada, la línea del ring se SOSTIENE hasta que la ventana
+    // tiene su propia línea (abre ≥ 0.04 en el render) y recién después se apaga en 0.25 s; al colgar
+    // se apaga en 0.25 s. (Antes caía a 0 de golpe: un cuadro con llamada null y la línea bajaba a ~0
+    // y volvía a subir en ~0.12 s: un parpadeo justo al abrirse.)
+    let ringVis = ringObj;
+    if (ringObj < this.ringVis && !this.ringOn) {
+      const sostener = this.llamadaAbierta && video && this.abre.v < 0.04;
+      ringVis = sostener ? this.ringVis : Math.max(ringObj, this.ringVis - dt / 0.25);
+    }
+    this.ringVis = this.apagado ? 0 : ringVis;
+    this.audio.sonajero?.(this._shakerVale() ? clamp(cfgNum(this.manos.sonajero, 0)) : 0);
+    this._zonasIgnoradas();
+
+    // Sonido de los territorios (cada cuadro): la región que se ve de cada uno y el vapor.
+    const son = this.terr.sonido();
+    const g = this.verTerritorios && !this.apagado ? clamp(this.ambiente.v) : 0;
+    const capas = son.capas.map(c => ({ el: c.el, lo: c.lo, hi: c.hi, nivel: c.nivel * g }));
+    const vapor = son.vapor * g;
+    this.audio.ambiente?.({ capas, vapor });
+    this._medir(capas, vapor);
 
     // Caídas.
-    this.destello = Math.max(0, this.destello - dt * 4);
     this.destelloLlamada = Math.max(0, this.destelloLlamada - dt * 3);
     for (let i = 0; i < 4; i++) this.energia[i] *= Math.exp(-dt * 3);
-    this.golpes = this.golpes.filter(g => t - g.t0 < 1.0);
+    if (this.golpes.length) this.golpes = this.golpes.filter(gp => t - gp.t0 < 1.0);
 
-    const c = this.costura;
+    const c = cfg.costura;
     const ev = {
       t,
       fundido: this.fundido.v,
       base: this.base,
-      nuevo: this.nuevo,
-      costura: {
-        x: c.x, lado: c.lado || 1, alfa: this.nuevo ? 1 : 0,
-        amplitud: cfg.costura.amplitud, ancho: cfg.costura.ancho, desplazamiento: cfg.costura.desplazamiento,
-        fusion: cfg.costura.fusion, linea: cfg.costura.linea, grosor: cfg.costura.grosor,
+      territorios: this.verTerritorios ? this.terr.visibles() : [],
+      costura: { amplitud: c.amplitud, ancho: c.ancho, desplazamiento: c.desplazamiento, fusion: c.fusion, linea: c.linea, grosor: c.grosor },
+      horizontal: {
+        altura: this.altura, grosor: cfg.horizontal.grosor, estilo: cfg.horizontal.estilo,
+        pulso: this.audio.grave?.nivelActual ?? 0, despliegue: this.despliegue.v,
       },
-      horizontal: { altura: this.altura, grosor: cfg.horizontal.grosor, estilo: cfg.horizontal.estilo, pulso: this.audio.grave?.nivelActual ?? 0 },
-      golpes: this.golpes.map(g => ({ x: g.x, edad: t - g.t0, fuerza: g.fuerza, capa: g.capa, tipo: g.tipo })),
-      llamada: (this.abre.v > 0.001 || ringVis > 0.001) ? {
-        abre: this.abre.v, ring: ringVis, alto: cfg.llamada.alto, cy: cfg.llamada.cy,
+      golpes: this.golpes.map(gp => ({ x: gp.x, edad: t - gp.t0, fuerza: gp.fuerza, capa: gp.capa, tipo: gp.tipo })),
+      llamada: (this.abre.v > 0.001 || this.ringVis > 0.001) ? {
+        abre: this.abre.v, ring: this.ringVis, alto: cfg.llamada.alto, cy: cfg.llamada.cy,
         recorte: cfg.llamada.recorte, espejo: cfg.llamada.espejo, destello: this.destelloLlamada,
       } : null,
-      destello: this.destello,
-      invertir: this.t < (this.invertirHasta ?? -1) ? 1 : 0,
+      flash: t < this.flashHasta ? { color: this.flashColor } : null,
+      quiebre: this.quiebre,
+      quiebreFuerza: clamp(cfgNum(cfg.final.intensidad, 1), 0.3, 1.5),
       grano: cfg.render.grano,
       energia: this.energia,
     };
     this.render.dibujar(ev);
+    this.ultimoEv = ev;
     this._publicar();
   }
 
-  _actualizarCostura(dt) {
-    const c = this.costura;
-    const cfg = this.cfg.costura;
-    if (!this.nuevo || c.completa) return;
-    // En NEGRO la línea no sigue a nadie ni se completa sola (salvo que se haya pedido otra escena).
-    if (this.escena === '0' && !this.pendiente) return;
-    switch (c.modo) {
-      case 'persona': {
-        const p = this.caminante.elegir(this.esc.personas, c, this.t);
-        const traspaso = p != null && this.caminanteId != null && p.id !== this.caminanteId;
-        this.caminanteId = p?.id ?? null;
-        if (p) {
-          c.perdidoT = 0;
-          // La primera persona define el lado: entró por la izquierda → lo nuevo se despliega a su
-          // izquierda; por la derecha → a su derecha.
-          if (!c.lado) { c.lado = p.xPantalla < 0.5 ? 1 : -1; c.x = inicioDe(c.lado); }
-          // La línea va donde está la persona (y vuelve si ella vuelve). desfase > 0 = adelante de
-          // ella en el sentido en que entró.
-          let obj = p.xPantalla + cfg.desfase * c.lado;
-          if (cfg.soloAvanza) obj = c.lado > 0 ? Math.max(obj, c.x) : Math.min(obj, c.x);
-          obj = clamp(obj, FUERA_IZQ, FUERA_DER);
-          const k = 1 - Math.exp(-dt / Math.max(0.01, cfg.suavizado));
-          const tope = Math.max(0.05, cfg.velocidadMax) * dt;
-          c.x += clamp((obj - c.x) * k, -tope, tope);
-          // Llegó al otro borde de la pantalla: la línea termina de cruzar.
-          if (!traspaso && progresoDe(p.xPantalla, c.lado) >= 1.0) this.completar(0.5);
-        } else if (c.lado) {
-          c.perdidoT += dt;
-          const prog = progresoDe(c.x, c.lado);
-          // Se perdió a quien caminaba cerca del otro lado: salió de cuadro, terminó de cruzar.
-          if (prog >= cfg.completarDesde && c.perdidoT > 0.7) this.completar(0.6);
-          // Volvió a salir por donde entró: la línea vuelve afuera y espera a quien entre (por cualquier lado).
-          else if (prog <= 0.12 && c.perdidoT > 1.0) { c.x = FUERA_IZQ; c.lado = 0; this.caminante.reiniciar(); }
-        }
-        break;
-      }
-      case 'manual': {
-        c.x += (c.manualX - c.x) * (1 - Math.exp(-dt / 0.08));
-        if (progresoDe(c.manualX, c.lado || 1) >= 1.0 && progresoDe(c.x, c.lado || 1) > 0.98) this.completar(0.4);
-        break;
-      }
-      case 'barrido': {
-        c.bT += dt;
-        const k = clamp(c.bT / c.bDur);
-        c.x = c.bDesde + (finDe(c.lado) - c.bDesde) * suave(k);
-        if (k >= 1) this._terminarCostura();
-        break;
-      }
-      case 'completando': {
-        c.cT += dt;
-        const k = clamp(c.cT / c.cDur);
-        c.x = c.cDesde + (finDe(c.lado) - c.cDesde) * (1 - (1 - k) * (1 - k));
-        if (k >= 1) this._terminarCostura();
-        break;
-      }
-      default: break;
+  // La persona de la llamada que se ve EN la pantalla no tiene que contar como alguien del escenario.
+  _zonasIgnoradas() {
+    const r = this.render.rectLlamada;
+    const usar = this.cfg.camara.ignorarLlamada && this.llamadaAbierta && this.abre.v > 0.3 && r
+      && [r.x0, r.y0, r.x1, r.y1].every(Number.isFinite);
+    const clave = usar ? `${r.x0.toFixed(3)},${r.y0.toFixed(3)},${r.x1.toFixed(3)},${r.y1.toFixed(3)}` : '';
+    if (clave === this.zonasClave) return;
+    this.zonasClave = clave;
+    try { this.esc.setZonasIgnoradas?.(usar ? [{ x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }] : []); }
+    catch (e) { console.warn('[show] zonas ignoradas', e); }
+  }
+
+  // Para los medidores de la botonera: cuánto de cada sonido va a cada lado (aprox.: la parte de su
+  // región en cada mitad; el motor de audio además pone un piso para las franjas angostas).
+  _medir(capas, vapor) {
+    const m = {};
+    for (const k of capas) {
+      const l = Math.max(0, Math.min(k.hi, 0.5) - k.lo) / 0.5, r = Math.max(0, k.hi - Math.max(k.lo, 0.5)) / 0.5;
+      const n = MEDIDOR[k.el] ?? `e${k.el}`;
+      const prev = m[n] ?? [0, 0];
+      m[n] = [r3(Math.max(prev[0], l * k.nivel)), r3(Math.max(prev[1], r * k.nivel))];
     }
+    m.vapor = [r3(vapor), r3(vapor)];
+    if (this.escena === '5' || this.interf > 0) m.interferencia = [r3(this.interf), r3(this.interf)];
+    this.medidores = m;
   }
 
   // ── Hacia la botonera ──────────────────────────────────────────────────────────────────────
   setControles(n) { this.controles = n; }
 
   evento(tipo, texto, extra = {}) {
-    // El mismo aviso (p. ej. el fader MANUAL sin línea cruzando, ~10 por segundo) como mucho cada 2 s.
+    // El mismo aviso (p. ej. un deslizador fuera de la escena 2, ~10 por segundo) como mucho cada 2 s.
     // Los golpes no se limitan: hacen destellar los pads.
     if (tipo === 'aviso') {
       this._avisos ??= new Map();
@@ -548,11 +611,17 @@ export class Show {
   }
 
   persistente() {
-    return {
-      escena: this.escena, base: this.base, nuevo: this.nuevo,
-      costuraX: this.costura.x, completa: this.costura.completa, llamadaAbierta: this.llamadaAbierta,
-      modo: this.costura.modo, pendiente: this.pendiente, lado: this.costura.lado,
+    const tp = this.terr.persistente();
+    const p = {
+      escena: this.escena, base: this.base, territorios: tp.territorios, mezclado: tp.mezclado,
+      llamadaAbierta: this.llamadaAbierta, apagado: this.apagado, despliegue: r3(this.despliegue.v),
     };
+    // Extras para retomar el final donde estaba (y si los saltos suenan en él).
+    if (this.escena === '5') {
+      p.previaFinal = this.previaFinal;
+      p.finalSeg = this.finalT0 != null ? r3(this.t - this.finalT0) : 0;
+    }
+    return p;
   }
 
   _publicar() {
@@ -573,21 +642,34 @@ export class Show {
     }
   }
 
+  _modoLinea() { return (this.cfg.horizontal.modo === 'manual' || this.alturaForzada) ? 'manual' : 'auto'; }
+
+  _tonoHz() {
+    const lo = Math.max(1, cfgNum(this.cfg.horizontal.tonoMin, 41.2)), hi = Math.max(lo, cfgNum(this.cfg.horizontal.tonoMax, 164.8));
+    return Math.round(lo * Math.pow(hi / lo, clamp(this.altura)) * 10) / 10;
+  }
+
   estado() {
-    const c = this.costura;
     const a = this.audio;
     const ll = this.llamada.estado ?? {};
+    const te = this.terr.estado();
+    const seg = Math.max(0.5, cfgNum(this.cfg.final.seg, 10));
     return {
       t: 'estado',
       escena: this.escena, escenaSeg: this.t - this.escenaT0,
-      pendiente: this.pendiente,
-      costura: { x: c.x, lado: c.lado ?? 0, modo: c.modo, caminante: this.caminanteId, completa: c.completa },
-      base: this.base, nuevo: this.nuevo,
-      horizontal: { altura: this.altura, modo: (this.cfg.horizontal.modo === 'manual' || this.alturaForzada) ? 'manual' : 'auto' },
-      grave: { nivel: clamp((a.grave?.nivel ?? 0) * this.cfg.audio.grave * this.cfg.audio.master), corte: this.corte },
+      base: this.base,
+      horizontal: { altura: this.altura, modo: this._modoLinea(), despliegue: this.despliegue.v, tonoHz: this._tonoHz() },
+      entrada: { territorios: te.territorios, mezcla: te.mezcla, mezclado: te.mezclado, silencio: te.silencio, cruce: te.cruce },
+      saltosActivos: this._saltosSuenan(),
+      final: this.escena === '5'
+        ? { progreso: this.apagado ? 1 : (this.finalT0 != null ? r3(clamp((this.t - this.finalT0) / seg)) : 0), apagado: this.apagado }
+        : null,
+      midi: this.midi?.estado ?? { permiso: '?', entradas: [], fader: null },
+      sonido: this.medidores,
+      grave: { nivel: clamp(cfgNum(a.grave?.nivel, 0) * this.cfg.audio.grave * this.cfg.audio.master), corte: this.altura },
       audio: { estado: a.estado, salidaId: a.salidaId ?? this.cfg.audio.salidaId, error: a.error ?? null },
       camara: { ...(this.esc.estado ?? {}) },
-      personas: (this.esc.personas ?? []).length,
+      personas: (this.esc.personas ?? []).filter(Boolean).length,
       llamada: { ...ll, abierta: this.llamadaAbierta, ring: this.ringOn },
       manos: { ...(this.manos.estado ?? {}), n: (this.manos.manos ?? []).length, sonajero: this.manos.sonajero ?? 0 },
       render: {
@@ -600,17 +682,16 @@ export class Show {
   }
 
   vision() {
-    const r3 = v => Math.round(v * 1000) / 1000;
     const caja = b => ({ x0: r3(b.x0), y0: r3(b.y0), x1: r3(b.x1), y1: r3(b.y1) });
     const est = this.esc.estado ?? {};
     return {
       t: 'vision',
       w: est.ancho ?? 0, h: est.alto ?? 0,
-      personas: (this.esc.personas ?? []).map(p => ({
+      personas: (this.esc.personas ?? []).filter(p => p && p.id != null).map(p => ({
         // Sólo lo que hace falta: la caja y la x (sin esqueleto: más liviano).
-        id: p.id, caja: caja(p.caja), kp: null,
-        xPantalla: r3(p.xPantalla), enAire: !!p.enAire, elevacion: r3(p.elevacion ?? 0),
-        caminante: p.id === this.caminanteId,
+        id: p.id, caja: caja(p.caja ?? { x0: 0, y0: 0, x1: 0, y1: 0 }), kp: null,
+        xPantalla: r3(cfgNum(p.xPantalla, 0)), enAire: !!p.enAire, elevacion: r3(cfgNum(p.elevacion, 0)),
+        territorio: this.terr.de(p.id),
       })),
       manos: (this.manos.manos ?? []).map(h => ({ x: r3(h.x), y: r3(h.y) })),
     };
@@ -631,3 +712,10 @@ export class Show {
 }
 
 function cfgNum(v, def) { return Number.isFinite(v) ? v : def; }
+function r3(v) { return Number.isFinite(v) ? Math.round(v * 1000) / 1000 : 0; }
+
+// '#rrggbb' → [r, g, b] 0..1 (blanco si no tiene ese formato).
+function colorDe(hex) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(typeof hex === 'string' ? hex : '');
+  return m ? [parseInt(m[1], 16) / 255, parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255] : BLANCO;
+}

@@ -5,6 +5,8 @@
 // se mezcla con el del servidor de 5190. Al terminar se borra todo.
 //
 //   const srv = await levantarServidor(5196);   // → { base: 'http://127.0.0.1:5196', bajar() }
+//   levantarServidor(5240, { enlaces: ['pruebas'] })   además sirve esas carpetas del proyecto (p. ej.
+//   el video de la mano de pruebas/medios para la llamada 'archivo' de tools/probar.mjs)
 import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,9 +16,9 @@ import { fileURLToPath } from 'node:url';
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dormir = ms => new Promise(r => setTimeout(r, ms));
 
-export async function levantarServidor(puerto = 5196) {
+export async function levantarServidor(puerto = 5196, { enlaces = [] } = {}) {
   const tmp = mkdtempSync(join(tmpdir(), 'itba-botonera-'));
-  for (const f of ['control.html', 'index.html', 'src', 'public', 'node_modules']) symlinkSync(join(RAIZ, f), join(tmp, f));
+  for (const f of ['control.html', 'index.html', 'src', 'public', 'node_modules', ...enlaces]) symlinkSync(join(RAIZ, f), join(tmp, f));
   mkdirSync(join(tmp, 'server'));
   copyFileSync(join(RAIZ, 'server', 'sala.mjs'), join(tmp, 'server', 'sala.mjs'));
   writeFileSync(join(tmp, 'vite.config.mjs'), `import { salaPlugin } from './server/sala.mjs';

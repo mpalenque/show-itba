@@ -1,11 +1,12 @@
 // Humo del banco manual (pruebas/audio.html sin ?auto): que cargue sin errores y que los botones
 // arranquen el motor y suenen (voces > 0). La prueba completa es tools/audio-prueba.mjs.
-import { copyFileSync } from 'node:fs';
+// Servidor estático propio en 5213 (ITBA_AUDIO_PUERTO para otro): no usa el 5190.
+import { levantarServidorAudio } from './audio-servidor.mjs';
 import { abrirChrome, sleep } from './cdp.mjs';
-copyFileSync('pruebas/audio.html', 'pruebas/audio.htm');
+const srv = await levantarServidorAudio(Number(process.env.ITBA_AUDIO_PUERTO) || 5213);
 const chrome = await abrirChrome({});
 try {
-  const p = await chrome.pagina('http://localhost:5190/pruebas/audio.htm');
+  const p = await chrome.pagina(`${srv.base}/pruebas/audio.html`);
   await p.esperar('document.readyState === "complete"', 15000);
   await p.ev(`document.querySelector('[data-a=grave]').click()`);
   await sleep(1500);
@@ -22,4 +23,4 @@ try {
   const ok = m.estado === 'running' && m.voces >= 1 && pulso > 0.1 && ring && !p.errores.length;
   console.log(`${ok ? 'OK ' : 'MAL'} banco manual: ${JSON.stringify({ ...m, pulso, ring, errores: p.errores })}`);
   process.exitCode = ok ? 0 : 1;
-} finally { await chrome.cerrar(); }
+} finally { await chrome.cerrar(); await srv.bajar(); }

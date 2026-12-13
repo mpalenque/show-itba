@@ -8,6 +8,7 @@
 //   control.setValor(v)   lo que llegó de la sala; NO pisa al control mientras el usuario lo está usando
 //   control.ocupado()     true mientras se arrastra / tiene el foco / acaba de soltarse
 //   control.alLiberar     (lo pone quien liga) se llama cuando deja de estar ocupado, para resincronizar
+import { RE_COLOR } from '../comun/config.js';
 
 // ── DOM ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -56,6 +57,19 @@ export const seg = v => (Number.isFinite(v) ? `${v.toFixed(2)} s` : '—');
 export const seg1 = v => (Number.isFinite(v) ? `${v.toFixed(1)} s` : '—');
 export const pct = v => (Number.isFinite(v) ? `${Math.round(v * 100)} %` : '—');
 export const veces = v => (Number.isFinite(v) ? `${v.toFixed(2)}×` : '—');
+export const db = v => (Number.isFinite(v) ? `${v.toFixed(1)} dB` : '—');
+
+// Notas en castellano con la octava científica (Mi 1 = 41.2 Hz, Do 4 = el do central = nota MIDI 60).
+const NOTAS = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
+export const nombreNota = n => (Number.isInteger(n) && n >= 0 && n <= 127 ? `${NOTAS[n % 12]} ${Math.floor(n / 12) - 1}` : '—');
+export function notaDeHz(f) {
+  if (!Number.isFinite(f) || f <= 0) return '—';
+  const n = 69 + 12 * Math.log2(f / 440);
+  const r = Math.round(n);
+  const cents = Math.round((n - r) * 100);
+  return `${nombreNota(limitar(r, 0, 127))}${Math.abs(cents) >= 5 ? ` ${cents > 0 ? '+' : '−'}${Math.abs(cents)}¢` : ''}`;
+}
+export const hzNota = v => (Number.isFinite(v) ? `${v < 100 ? v.toFixed(1) : Math.round(v)} Hz · ${notaDeHz(v)}` : '—');
 export const mmss = s => {
   if (!Number.isFinite(s) || s < 0) return '--:--';
   const t = Math.floor(s);
@@ -158,9 +172,10 @@ class Base {
 
 // ── Deslizador ──────────────────────────────────────────────────────────────────────────────────
 // Etiqueta · pista · valor. `log` para frecuencias; `centro` pinta el relleno desde ese valor (para
-// los que van de negativo a positivo); `apilado` pone la pista a todo el ancho debajo de la etiqueta.
+// los que van de negativo a positivo); `apilado` pone la pista a todo el ancho debajo de la etiqueta;
+// `valorAncho` deja más lugar al valor (p. ej. «82.4 Hz · Mi 2»).
 export class Deslizador extends Base {
-  constructor({ etiqueta, min = 0, max = 1, paso = 0.01, formato = f2, log = false, centro = null, ayuda = '', apilado = false, alCambiar } = {}) {
+  constructor({ etiqueta, min = 0, max = 1, paso = 0.01, formato = f2, log = false, centro = null, ayuda = '', apilado = false, valorAncho = false, alCambiar } = {}) {
     super(alCambiar);
     Object.assign(this, { min, max, paso, formato, log: log && min > 0, centro });
     this.valor = min;
@@ -171,8 +186,9 @@ export class Deslizador extends Base {
       'aria-valuemin': min, 'aria-valuemax': max,
     }, h('div', { class: 'desl-pista' }, this.relleno), this.perilla);
     this.txt = h('output', { class: 'desl-valor' });
-    this.el = h('div', { class: `fila fila-desl${apilado ? ' apilado' : ''}`, title: ayuda || null },
-      h('span', { class: 'etq' }, etiqueta), this.zona, this.txt);
+    this.etq = h('span', { class: 'etq' }, etiqueta);
+    this.el = h('div', { class: `fila fila-desl${apilado ? ' apilado' : ''}${valorAncho ? ' valor-ancho' : ''}`, title: ayuda || null },
+      this.etq, this.zona, this.txt);
     this.arr = arrastrable(this.zona, {
       alMover: f => this._poner(this._deFr(f), false),
       alSoltar: () => this._soltar(),
@@ -189,6 +205,9 @@ export class Deslizador extends Base {
   }
 
   ocupado() { return this.arr.activo || super.ocupado(); }
+
+  // El texto visible (el aria-label queda fijo: es como lo encuentran las pruebas y los lectores).
+  setEtiqueta(texto) { poner(this.etq, texto); }
 
   setValor(v, forzar = false) {
     if (!Number.isFinite(v)) return;
@@ -434,6 +453,57 @@ export class Texto extends Base {
     if (typeof v !== 'string' || (!forzar && this.ocupado())) return;
     this.valor = v;
     if (this.inp.value !== v) this.inp.value = v;
+  }
+}
+
+// ── Color (flash de los golpes) ──────────────────────────────────────────────────────────────────
+// <input type=color> nativo (en el iPad abre la rueda del sistema) + el código + muestras de un toque
+// para cambiar en vivo sin abrir el selector. Mientras se arrastra en el selector manda con ritmo
+// ('input'); al cerrarlo, el valor final ('change').
+export class ColorEntrada extends Base {
+  constructor({ etiqueta = '', ayuda = '', muestras = [], alCambiar } = {}) {
+    super(alCambiar);
+    this.valor = '#ffffff';
+    this.inp = h('input', { type: 'color', class: 'color', 'aria-label': etiqueta || null });
+    this.hex = h('output', { class: 'color-hex' });
+    this.inp.addEventListener('input', () => this._desdeEntrada(false));
+    this.inp.addEventListener('change', () => {
+      this._desdeEntrada(true);
+      // Sin foco: si no, las teclas de escena quedan muertas hasta que se haga click en otro lado.
+      this.inp.blur();
+    });
+    this.muestras = muestras.map(m => {
+      const b = h('button', { type: 'button', class: 'muestra', title: m.nombre, 'aria-label': `${etiqueta}: ${m.nombre}`, 'data-color': m.color, style: { background: m.color } });
+      b.addEventListener('click', () => {
+        this.setValor(m.color, true);
+        this._proteger();
+        this.alCambiar(this.valor, true);
+      });
+      return b;
+    });
+    this.el = h('div', { class: 'fila fila-color', title: ayuda || null },
+      h('span', { class: 'etq' }, etiqueta),
+      h('div', { class: 'color-grupo' }, this.inp, this.hex, h('div', { class: 'muestras' }, this.muestras)));
+    this._pintar();
+  }
+  _desdeEntrada(final) {
+    const v = String(this.inp.value).toLowerCase();
+    if (!RE_COLOR.test(v)) return;
+    const cambio = v !== this.valor;
+    this.valor = v;
+    this._pintar();
+    this._proteger();
+    if (cambio || final) this.alCambiar(v, final);
+  }
+  setValor(v, forzar = false) {
+    if (typeof v !== 'string' || !RE_COLOR.test(v) || (!forzar && this.ocupado())) return;
+    this.valor = v.toLowerCase();
+    if (this.inp.value.toLowerCase() !== this.valor) this.inp.value = this.valor;
+    this._pintar();
+  }
+  _pintar() {
+    poner(this.hex, this.valor.toUpperCase());
+    for (const b of this.muestras) clase(b, 'activo', b.dataset.color.toLowerCase() === this.valor);
   }
 }
 

@@ -3,7 +3,11 @@
 // tools/escenario-prueba.mjs contra la verdad de tools/medios/*.json.
 //
 // Parámetros de la URL: ?modelo=yolo11s-pose &backend=auto|webgpu|wasm &espejo=1 &xIzq=0.1 &xDer=0.9
-// &umbral=0.07 &deviceId=… &confianza=0.35 &pisoMin=0 &alturaMin=0.12 &disparo=caida
+// &yArriba=0.05 &yAbajo=0.88 &umbral=0.07 &deviceId=… &confianza=0.35 &pisoMin=0 &alturaMin=0.12
+// &disparo=caida &exposicion=fija
+// &zona=x0,y0,x1,y1 (norm de PANTALLA: esc.setZonasIgnoradas, como hace Show con la llamada abierta)
+// &sinApariencia=1 (el tracker no ve los colores: como dos performers vestidos igual)
+// &dets=1 (guarda las detecciones de cada inferencia: tools/escenario-cruce.mjs las reproduce en Node)
 // &manual=1 (no llama a esc.iniciar: la prueba lo hace a mano, para probar setConfig antes de iniciar)
 //
 // Los videos de prueba traen el número de cuadro en binario en la esquina superior derecha: se lee en
@@ -20,7 +24,8 @@ let config = mezclar(CONFIG_DEFECTO, {
     modelo: q.get('modelo') || CONFIG_DEFECTO.camara.modelo,
     deviceId: q.get('deviceId') || '',
     espejo: q.get('espejo') === '1',
-    xIzq: num('xIzq', 0), xDer: num('xDer', 1),
+    xIzq: num('xIzq', 0), xDer: num('xDer', 1), yArriba: num('yArriba', 0), yAbajo: num('yAbajo', 1),
+    exposicion: q.get('exposicion') || CONFIG_DEFECTO.camara.exposicion,
     confianza: num('confianza', CONFIG_DEFECTO.camara.confianza),
     pisoMin: num('pisoMin', 0), alturaMin: num('alturaMin', CONFIG_DEFECTO.camara.alturaMin),
   },
@@ -61,17 +66,35 @@ const esc = new Escenario({
     prueba.inferencias.push({
       t: info.t, ahora: performance.now(), pf: info.presentedFrames,
       cuadro: codigoEntrada() ?? pfCuadro.get(info.presentedFrames) ?? capCuadro.get(Math.round(info.t * 1000)) ?? null,
-      ms: info.ms, dets: info.detecciones,
+      ms: info.ms, dets: info.detecciones, descartadas: info.descartadas ?? 0,
       personas: personas.map(p => ({ id: p.id, x: p.x, xPantalla: p.xPantalla, vx: p.vx, pies: p.pies, alto: p.alto, elevacion: p.elevacion, enAire: p.enAire, perdida: p.perdida, edad: p.edad, caja: p.caja })),
+      crudas: info.dets ? info.dets.map(d => ({
+        conf: r4(d.conf), x0: r4(d.x0), y0: r4(d.y0), x1: r4(d.x1), y1: r4(d.y1),
+        kp: Array.from(d.kp, r4), apariencia: d.apariencia ? Array.from(d.apariencia, r4) : null,
+      })) : undefined,
+      // Las que descartó la zona ignorada (para ver qué se sacó).
+      fuera: info.todas && info.dets ? info.todas.filter(d => !info.dets.includes(d)).map(d => ({ conf: r4(d.conf), x0: r4(d.x0), y0: r4(d.y0), x1: r4(d.x1), y1: r4(d.y1) })) : undefined,
+      aspecto: esc._pre?.lb ? esc._pre.lb.vw / esc._pre.lb.vh : null,
     });
     if (prueba.inferencias.length > 20000) prueba.inferencias.splice(0, 5000);
   },
 });
 prueba.esc = esc;
+if (q.get('dets') === '1') esc._guardarDets = true;
+if (q.has('zona')) {
+  const z = q.get('zona').split(',').map(Number);
+  esc.setZonasIgnoradas([{ x0: z[0], y0: z[1], x1: z[2], y1: z[3] }]);
+}
+if (q.get('sinApariencia') === '1') {
+  // Dos performers vestidos igual: el tracker no puede usar los colores.
+  const tr = esc._tracker, orig = tr.actualizar.bind(tr);
+  tr.actualizar = (dets, ...r) => { for (const d of dets) d.apariencia = null; return orig(dets, ...r); };
+}
 prueba.setConfig = cambios => { config = mezclar(config, cambios); prueba.config = config; esc.setConfig(config); return config; };
 prueba.limpiar = () => { prueba.inferencias.length = 0; prueba.saltos.length = 0; prueba.presentados.length = 0; };
 
 // ── Lectura del código de cuadro ───────────────────────────────────────────────────────────────
+const r4 = v => Math.round(v * 1e4) / 1e4;
 const BITS = 16, BLOQUE = 14, CODIGO_Y = 4, CODIGO_X = 1280 - 8 - BITS * BLOQUE;
 const lc = new OffscreenCanvas(BITS * BLOQUE, BLOQUE);
 const lctx = lc.getContext('2d', { willReadFrequently: true });
@@ -150,6 +173,12 @@ function dibujar() {
   ctx.beginPath(); ctx.moveTo(xd * W, 0); ctx.lineTo(xd * W, H); ctx.stroke();
   ctx.setLineDash([]);
   if (c.pisoMin > 0) { ctx.strokeStyle = 'rgba(255,80,80,.6)'; ctx.beginPath(); ctx.moveTo(0, c.pisoMin * H); ctx.lineTo(W, c.pisoMin * H); ctx.stroke(); }
+  // La pantalla (calibración) y las zonas ignoradas (la ventana de la llamada), en coordenadas espejadas.
+  ctx.strokeStyle = 'rgba(255,255,255,.35)';
+  ctx.strokeRect(Math.min(c.xIzq, c.xDer) * W, c.yArriba * H, Math.abs(c.xDer - c.xIzq) * W, (c.yAbajo - c.yArriba) * H);
+  ctx.strokeStyle = 'rgba(255,120,40,.9)'; ctx.setLineDash([10, 5]);
+  for (const z of esc.estado.zonasIgnoradas ?? []) ctx.strokeRect(z.x0 * W, z.y0 * H, (z.x1 - z.x0) * W, (z.y1 - z.y0) * H);
+  ctx.setLineDash([]);
 
   for (const p of esc.personas) {
     const col = COLORES[(p.id - 1) % COLORES.length];
@@ -211,6 +240,7 @@ function dibujar() {
     `<b>gpu</b> ${m.gpu ?? '-'}`,
     `<b>cuadro</b> ${prueba.cuadroActual ?? '-'}`,
     `<b>espejo</b> ${c.espejo} · xIzq ${c.xIzq} · xDer ${c.xDer}`,
+    `<b>exposición</b> ${e.exposicion} · zonas ${(e.zonasIgnoradas ?? []).length} · descartadas ${e.descartadas ?? 0}`,
     `<b>umbral</b> ${config.saltos.umbral} · disparo ${config.saltos.disparo}`,
     '',
     `<b>personas</b> ${esc.personas.length}`,

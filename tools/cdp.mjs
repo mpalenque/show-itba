@@ -70,13 +70,16 @@ export async function abrirChrome({ camara = null, ancho = 1600, alto = 900, hea
   const navegador = await conectar(version.webSocketDebuggerUrl);
   const paginas = [];
 
-  async function pagina(url, { anchoP = ancho, altoP = alto, permisos = ['videoCapture', 'audioCapture', 'midi'] } = {}) {
+  // antes: código que corre en la página ANTES que el suyo en cada carga (Page.addScriptToEvaluateOnNewDocument),
+  // p. ej. un navigator.requestMIDIAccess falso.
+  async function pagina(url, { anchoP = ancho, altoP = alto, permisos = ['videoCapture', 'audioCapture', 'midi'], antes = null } = {}) {
     // Ventana nueva, no pestaña: una pestaña de fondo deja de dibujar.
     const { targetId } = await navegador.send('Target.createTarget', { url: 'about:blank', newWindow: true });
     const c = await conectar(`ws://127.0.0.1:${puerto}/devtools/page/${targetId}`);
     await c.send('Runtime.enable'); await c.send('Page.enable'); await c.send('Log.enable');
     await c.send('Emulation.setDeviceMetricsOverride', { width: anchoP, height: altoP, deviceScaleFactor: 1, mobile: false });
     try { await navegador.send('Browser.grantPermissions', { origin: new URL(url).origin, permissions: permisos }); } catch { /* nada */ }
+    if (antes) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: antes });
     await c.send('Page.navigate', { url });
     const ev = async (expr, { esperarPromesa = true } = {}) => {
       const r = await c.send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: esperarPromesa });

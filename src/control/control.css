@@ -64,7 +64,7 @@ kbd {
 .reloj { font-size: 15px; font-weight: 700; color: var(--tenue); font-variant-numeric: tabular-nums; min-width: 72px; text-align: right; }
 
 .pastilla {
-  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; flex: 0 1 auto; min-width: 0;
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; flex: 0 1 auto; min-width: 0; overflow: hidden;
   border-radius: 999px; background: #14161a; border: 1px solid #262a31;
   font-size: 11px; white-space: nowrap;
 }
@@ -72,11 +72,11 @@ kbd {
 .pas-det { font-weight: 600; color: #c9ccd2; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
 .pas-det:empty { display: none; }
 .pas-luz { width: 8px; height: 8px; border-radius: 50%; background: #4b5059; flex: none; }
-.pastilla.ok .pas-luz { background: var(--ok); box-shadow: 0 0 8px rgba(61, 220, 132, 0.8); }
-.pastilla.alerta .pas-luz { background: var(--alerta); box-shadow: 0 0 8px rgba(245, 181, 68, 0.7); }
+.pastilla.ok .pas-luz { background: var(--ok); }
+.pastilla.alerta .pas-luz { background: var(--alerta); }
 .pastilla.alerta .pas-det { color: var(--alerta); }
 .pastilla.error { border-color: rgba(255, 77, 79, 0.55); background: rgba(255, 77, 79, 0.1); }
-.pastilla.error .pas-luz { background: var(--error); box-shadow: 0 0 8px var(--error); animation: parpadeo 1s steps(2) infinite; }
+.pastilla.error .pas-luz { background: var(--error); animation: parpadeo 1s steps(2) infinite; }
 .pastilla.error .pas-det { color: #ff9b9c; }
 .pastilla.apagado { color: #9a9fa8; }
 .pas-boton {
@@ -110,6 +110,9 @@ kbd {
 .esc-arriba { display: flex; align-items: center; justify-content: space-between; }
 .esc-num { font-size: 24px; font-weight: 900; line-height: 1; letter-spacing: 0.02em; }
 .esc-0 .esc-num { color: #ff7072; }
+.esc-5 .esc-num { color: #ff9a4d; }
+.escena.activa.apagon { background: #1a0a0a; border-color: var(--error); color: #ffd9d9; box-shadow: 0 0 0 3px rgba(255, 77, 79, 0.25); }
+.escena.activa.apagon .esc-num, .escena.activa.apagon .esc-detalle { color: #ff9b9c; }
 .esc-nombre { font-size: 14px; font-weight: 800; letter-spacing: 0.08em; margin-top: 4px; }
 .esc-detalle {
   font-size: 11.5px; line-height: 1.3; color: var(--tenue);
@@ -119,7 +122,7 @@ kbd {
 .esc-estado { font-size: 10.5px; font-weight: 900; letter-spacing: 0.1em; }
 .esc-tiempo { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
 
-.escena.activa { background: var(--blanco); border-color: #fff; color: #0a0a0a; box-shadow: 0 0 0 3px rgba(243, 241, 234, 0.18), 0 10px 34px rgba(243, 241, 234, 0.1); }
+.escena.activa { background: var(--blanco); border-color: #fff; color: #0a0a0a; box-shadow: 0 0 0 3px rgba(243, 241, 234, 0.18); }
 .escena.activa .esc-detalle { color: #3d3d3a; }
 .escena.activa .esc-num { color: #0a0a0a; }
 .escena.activa kbd { background: #e2e0d8; color: #333; border-color: #bdbab0; }
@@ -139,9 +142,12 @@ kbd {
 .panel {
   background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio);
   padding: 13px 16px 16px; min-width: 0;
-  transition: border-color 0.25s, box-shadow 0.25s;
+  transition: border-color 0.25s, box-shadow 0.25s, background 0.25s;
+  /* Los grupos de botones se reacomodan según el ancho del PANEL (no de la ventana): el mismo panel
+     está en una columna angosta en la Mac y a todo el ancho en el teléfono. */
+  container-type: inline-size;
 }
-.panel.activo { border-color: rgba(243, 241, 234, 0.55); box-shadow: 0 0 0 1px rgba(243, 241, 234, 0.18), 0 12px 40px rgba(0, 0, 0, 0.45); }
+.panel.activo { border-color: rgba(243, 241, 234, 0.75); box-shadow: 0 0 0 2px rgba(243, 241, 234, 0.22); background: #14161b; }
 .panel-cab { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; min-height: 26px; }
 .panel-titulo { margin: 0; font-size: 13px; font-weight: 900; letter-spacing: 0.16em; }
 .chip-escena {
@@ -180,6 +186,7 @@ kbd {
 
 /* Deslizador */
 .fila-desl { grid-template-columns: var(--etq) minmax(0, 1fr) 66px; }
+.fila-desl.valor-ancho { grid-template-columns: var(--etq) minmax(0, 1fr) 112px; }
 .fila-desl.apilado { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "etq valor" "zona zona"; row-gap: 0; }
 .fila-desl.apilado .etq { grid-area: etq; font-weight: 800; letter-spacing: 0.1em; font-size: 11px; }
 .fila-desl.apilado .desl-valor { grid-area: valor; }
@@ -309,7 +316,7 @@ kbd {
 .chip.error { color: #ff7a7b; border-color: rgba(255, 77, 79, 0.45); background: rgba(255, 77, 79, 0.08); }
 .chip.apagado { color: #767b84; }
 .chip.aire { color: #5d626b; }
-.chip.aire.si { background: #fff; color: #000; border-color: #fff; box-shadow: 0 0 14px rgba(255, 255, 255, 0.7); }
+.chip.aire.si { background: #fff; color: #000; border-color: #fff; }
 
 /* ── Horizontal ───────────────────────────────────────────────────────────────────────────────── */
 .horiz { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 14px; align-items: start; }
@@ -323,8 +330,7 @@ kbd {
 .fader-v:focus-visible { box-shadow: 0 0 0 2px var(--blanco); }
 .fv-cielo { position: absolute; left: 0; right: 0; top: 0; background: transparent; }
 .fader-v.horizonte .fv-cielo { background: linear-gradient(180deg, #fff, #e8e8e8); }
-.fv-linea { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; background: #fff; box-shadow: 0 0 14px 2px rgba(255, 255, 255, 0.7); }
-.fader-v.horizonte .fv-linea { box-shadow: 0 0 18px 4px rgba(255, 255, 255, 0.5); }
+.fv-linea { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; background: #fff; }
 .fv-marcas { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(180deg, transparent 0 calc(25% - 1px), rgba(255, 255, 255, 0.08) calc(25% - 1px) 25%); mix-blend-mode: difference; }
 .fader-v.arrastrando .fv-linea { height: 5px; margin-top: -2.5px; }
 .fv-pie { display: flex; justify-content: space-between; align-items: baseline; }
@@ -425,6 +431,112 @@ kbd {
 @keyframes latido { 50% { filter: brightness(1.25); } }
 @keyframes entra { from { opacity: 0; transform: translateY(8px); } }
 
+/* ── LÍNEA: tono, MIDI ────────────────────────────────────────────────────────────────────────── */
+.fv-midi {
+  position: absolute; right: 6px; top: 6px; z-index: 2; pointer-events: none;
+  font: 800 9.5px/1 -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: 0.1em;
+  padding: 3px 5px; border-radius: 4px; color: #4a4f57; background: #121418; border: 1px solid #23272e;
+}
+.fv-midi.vivo { color: #000; background: var(--blanco); border-color: #fff; }
+.modo-real { min-height: 2.9em; }
+.fila-tono { min-height: 30px; }
+.tono-valor { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.permiso-grupo { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; min-width: 0; }
+.permiso-grupo .chip, .asig-grupo .chip, .asignacion .chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; justify-content: flex-start; }
+.asig-grupo { display: grid; grid-template-columns: minmax(0, 1fr) 96px 78px; gap: 6px; align-items: center; min-width: 0; }
+.boton.aprender, .boton.olvidar { min-height: 34px; padding: 2px 6px; }
+.boton.aprender.armado { background: var(--alerta); border-color: var(--alerta); color: #1a1000; animation: latido 0.8s ease-in-out infinite; }
+.monitor-midi { min-height: 30px; }
+.mon-cuerpo { display: grid; grid-template-columns: minmax(0, 1fr) 54px 58px; gap: 8px; align-items: center; min-width: 0; height: 22px; }
+.mon-txt { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.monitor-midi.vacio .mon-txt { color: var(--apagado); font-weight: 500; }
+.monitor-midi.reciente .mon-txt { color: var(--blanco); }
+.mon-barra { position: relative; height: 6px; border-radius: 3px; background: #1d2026; overflow: hidden; }
+.mon-relleno { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #e6e4dc; }
+.mon-edad { font-size: 11px; color: var(--tenue); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.med-fader .med-relleno { background: #bdbdbd; }
+
+/* ── ENTRADA: territorios ─────────────────────────────────────────────────────────────────────── */
+.pista-marco.entrada { height: 108px; }
+.panel-cab .chip.estado-entrada, .panel-cab .chip.estado-final, .panel-cab .chip.suena { height: 26px; font-size: 12px; padding: 0 10px; letter-spacing: 0.1em; }
+.terrs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.terr {
+  display: grid; grid-template-columns: 6px minmax(0, 1fr); gap: 10px; align-items: center; height: 52px; padding: 0 10px 0 0;
+  border-radius: 10px; background: #0d0f12; border: 1px solid var(--borde-2); overflow: hidden;
+}
+.terr-muestra { align-self: stretch; background: #333; opacity: 0.35; }
+.terr.activo .terr-muestra { opacity: 1; }
+.terr-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.terr-nombre { font-size: 11px; font-weight: 800; letter-spacing: 0.1em; color: var(--tenue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.terr-modo { font-size: 15px; font-weight: 900; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--apagado); }
+.terr.activo { border-color: #3a3f48; }
+.terr.activo .terr-nombre { color: var(--texto); }
+.terr.activo .terr-modo { color: var(--blanco); }
+.terr.perdido .terr-modo { color: var(--alerta); }
+.acciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 4px 0 10px; }
+.acciones .boton { min-height: 52px; font-size: 12.5px; }
+@container (min-width: 560px) { .acciones { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.med-mezcla .med-relleno { background: repeating-linear-gradient(135deg, #e6e4dc 0 4px, #8b9099 4px 8px); }
+.med-silencio .med-relleno { background: #6b717b; }
+.sonidos { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 6px; }
+.sonido { display: grid; grid-template-columns: var(--etq) 12px minmax(0, 1fr) 12px minmax(0, 1fr); gap: 6px; align-items: center; min-height: 20px; }
+.sonido .lr { font-size: 10px; font-weight: 800; color: var(--apagado); text-align: center; }
+.sonido .med-relleno { transition: none; }
+#panel-entrada .fila-desl.apilado { margin-top: 4px; }
+
+/* ── SALTOS: colores del flash ────────────────────────────────────────────────────────────────── */
+.pad-color { position: absolute; left: 12px; right: 12px; bottom: 7px; height: 4px; border-radius: 2px; background: #fff; opacity: 0.9; }
+.fila-color { min-height: 40px; }
+.color-grupo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; padding: 2px 0; }
+.color {
+  -webkit-appearance: none; appearance: none; width: 46px; height: 32px; padding: 0; border-radius: 8px;
+  border: 1px solid var(--borde-2); background: var(--campo); cursor: pointer;
+}
+.color::-webkit-color-swatch-wrapper { padding: 3px; }
+.color::-webkit-color-swatch { border: 0; border-radius: 5px; }
+.color-hex { font: 12px ui-monospace, "SF Mono", Menlo, monospace; color: var(--texto); min-width: 60px; }
+.muestras { display: flex; gap: 5px; flex-wrap: wrap; }
+.muestra { width: 24px; height: 24px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.18); cursor: pointer; padding: 0; }
+.muestra.activo { outline: 2px solid var(--blanco); outline-offset: 2px; }
+
+/* ── FINAL ────────────────────────────────────────────────────────────────────────────────────── */
+.fila-med.grande { min-height: 34px; }
+.fila-med.grande .med { height: 14px; border-radius: 7px; }
+.fila-med.grande .med-relleno { border-radius: 7px; }
+.fila-med.grande .med-valor { font-size: 14px; font-weight: 800; }
+.med-final .med-relleno { background: repeating-linear-gradient(90deg, #f3f1ea 0 10px, #b9b7b0 10px 12px); }
+
+/* ── CÁMARA: fijar los cuatro bordes, exposición ──────────────────────────────────────────────── */
+.fijar-grupo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0 6px; }
+@container (max-width: 400px) { .fijar-grupo { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fijar-grupo .boton { padding: 4px 6px; }
+.seg-con-chip { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+
+/* ── AUDIO: botones de escena por MIDI ────────────────────────────────────────────────────────── */
+.asignaciones { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 6px; }
+.asignacion { display: grid; grid-template-columns: 88px minmax(0, 1fr) 96px 78px; gap: 6px; align-items: center; min-height: 36px; }
+.asig-esc { font-size: 12.5px; color: var(--tenue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.asig-esc b { color: var(--texto); font-weight: 900; margin-right: 2px; }
+/* LÍNEA en un panel angosto (teléfono): el fader más angosto y los controles de al lado más compactos. */
+@container (max-width: 440px) {
+  .horiz { grid-template-columns: 76px minmax(0, 1fr); gap: 10px; }
+  .horiz-der { --etq: 66px; }
+  .horiz-der .seg-op { padding: 7px 8px; font-size: 10.5px; letter-spacing: 0.03em; }
+  .tono-valor { font-size: 14px; }
+  .fv-pie .etq { font-size: 9.5px; letter-spacing: 0.04em; overflow: visible; }
+  .fv-valor { font-size: 12px; }
+  /* Los renglones del MIDI con la etiqueta arriba: el chip y el monitor necesitan todo el ancho. */
+  .fila-permiso, .monitor-midi { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  /* En el teléfono no hay teclado: la tecla ESPACIO del PASO AUTO sólo ocupa lugar. */
+  .acciones kbd { display: none; }
+}
+@container (max-width: 420px) {
+  .asig-grupo { grid-template-columns: minmax(0, 1fr) 92px 74px; }
+  .fila-asig { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .asignacion { grid-template-columns: minmax(0, 1fr) 92px 74px; row-gap: 3px; }
+  .asignacion .asig-esc { grid-column: 1 / -1; }
+}
+
 /* ── Táctil (iPad): todo un poco más grande para el dedo ─────────────────────────────────────── */
 @media (pointer: coarse) {
   .desl { height: 44px; }
@@ -444,7 +556,8 @@ kbd {
   .escena { min-height: 98px; }
   .esc-detalle { font-size: 11px; }
 }
-@media (max-width: 1000px) {
+/* Ocho pastillas no entran al lado de la marca en un iPad: van en su propio renglón. */
+@media (max-width: 1280px) {
   .barra { flex-wrap: wrap; }
   .pastillas { justify-content: flex-start; order: 3; flex-basis: 100%; flex-wrap: wrap; overflow: visible; }
 }
@@ -453,6 +566,21 @@ kbd {
   .barra, .escenas, .avisos { padding-left: 12px; padding-right: 12px; }
   .columnas { padding: 12px 12px 60px; }
   :root { --etq: 100px; }
+}
+/* Teléfono: la cabecera (pegada arriba) no puede comerse la mitad de la pantalla. */
+@media (max-width: 600px) {
+  .escenas { gap: 7px; }
+  .escena { min-height: 74px; padding: 8px 9px 7px; border-radius: 11px; }
+  .escena.pendiente { padding: 7px 8px 6px; }
+  .esc-detalle { display: none; }
+  .esc-num { font-size: 20px; }
+  .esc-nombre { font-size: 12px; margin-top: 2px; }
+  .esc-estado { font-size: 9.5px; letter-spacing: 0.06em; }
+  .esc-tiempo { font-size: 12px; }
+  .barra { gap: 8px; padding-top: 8px; padding-bottom: 8px; }
+  .pastillas { gap: 4px; }
+  .pastilla { height: 22px; padding: 0 7px; font-size: 10px; gap: 4px; }
+  .marca { font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; transition: none !important; }

@@ -1,12 +1,14 @@
 // Resistencia del render: N segundos del peor caso alternando elementos imagen/video/generado,
 // chispas y cambios de escala; cuenta texturas/FBO creados y borrados (fugas) y mira el heap de JS.
-//   node tools/render-soak.mjs [segundos=40]
+//   node tools/render-soak.mjs [segundos=40]      (servidor estático propio en el 5212; PUERTO=… para otro)
 import { abrirChrome, sleep } from './cdp.mjs';
+import { servidorRender } from './render-servidor.mjs';
 
 const seg = Number(process.argv[2] || 40);
+const srv = await servidorRender(Number(process.env.PUERTO || 5212));
 const chrome = await abrirChrome({ ancho: 1920, alto: 1080 });
 try {
-  const p = await chrome.pagina('http://localhost:5190/pruebas/render.html?p=pesado');
+  const p = await chrome.pagina(`${srv.base}/pruebas/render.html?p=pesado`);
   await p.esperar('window.prueba?.listo === true', 30000);
   await p.ev('prueba.ponerVideo("pruebas/medios/render-llamada.mp4")');
   // Contadores de objetos de GL.
@@ -24,7 +26,7 @@ try {
   const cuenta0 = await p.ev('({ ...cuenta })');
   const t0 = Date.now();
   let k = 0;
-  const estados = ['pesado', 'cruce', 'saltos', 'apertura', 'tierra_aire'];
+  const estados = ['pesado', 'escena2', 'saltos', 'apertura', 'quiebreVivo', 'superpuestos', 'despliegueVivo', 'tierra_aire', 'mismoLado', 'v2'];
   while (Date.now() - t0 < seg * 1000) {
     const est = estados[k % estados.length];
     await p.ev(`(async () => {
@@ -48,4 +50,5 @@ try {
   console.log(JSON.stringify({ segundos: seg, ciclos: k, heapMB: [heap0 / 1e6, heap1 / 1e6].map(x => x.toFixed(1)), texturasVivasNetas: cuenta1.tex - cuenta0.tex, fbNetos: cuenta1.fb - cuenta0.fb, ...r, erroresConsola: p.errores }, null, 1));
 } finally {
   await chrome.cerrar();
+  await srv.cerrar();
 }

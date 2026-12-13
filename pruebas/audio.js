@@ -4,8 +4,9 @@
 import { AudioMotor } from '../src/audio/AudioMotor.js';
 import { sintetizarTodo } from '../src/audio/sintesis.js';
 import { CONFIG_DEFECTO, mezclar } from '../src/comun/config.js';
+import { SR, medir, mono, renderizar as renderizarMotor, saltoMax, sonoridad, wav16 } from './audio-medir.js';
 
-const SR = 48000;
+const renderizar = (seg, guion, op = {}) => renderizarMotor(seg, guion, { ...op, alFallar: t => P.fallas.push(t) });
 const P = (window.pruebaAudio = { listo: false, paso: '', resultados: {}, wavs: {}, fallas: [], rafaga, tiempoReal: null });
 const $log = document.getElementById('log');
 const log = (texto, ok = null) => {
@@ -20,179 +21,6 @@ function chequear(nombre, ok, detalle = '') {
   log(`${ok ? 'OK ' : 'MAL'} ${nombre} ${detalle}`, ok);
   if (!ok) P.fallas.push(`${nombre} ${detalle}`);
   return ok;
-}
-
-// ── Análisis ──────────────────────────────────────────────────────────────────────────────────
-
-function fft(re, im) {
-  const n = re.length;
-  for (let i = 1, j = 0; i < n; i++) {
-    let bit = n >> 1;
-    for (; j & bit; bit >>= 1) j ^= bit;
-    j ^= bit;
-    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
-  }
-  for (let len = 2; len <= n; len <<= 1) {
-    const ang = -2 * Math.PI / len;
-    const wr = Math.cos(ang), wi = Math.sin(ang);
-    for (let i = 0; i < n; i += len) {
-      let cr = 1, ci = 0;
-      for (let k = 0; k < len / 2; k++) {
-        const a = i + k, b = a + len / 2;
-        const tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
-        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
-        const ncr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = ncr;
-      }
-    }
-  }
-}
-
-function mono(buffer, desde = 0, hasta = buffer.duration) {
-  const i0 = Math.floor(desde * buffer.sampleRate), i1 = Math.min(buffer.length, Math.floor(hasta * buffer.sampleRate));
-  const x = new Float32Array(Math.max(0, i1 - i0));
-  for (let c = 0; c < buffer.numberOfChannels; c++) {
-    const d = buffer.getChannelData(c);
-    for (let i = 0; i < x.length; i++) x[i] += d[i0 + i] / buffer.numberOfChannels;
-  }
-  return x;
-}
-
-function espectro(x, sr, n = 8192) {
-  const pot = new Float64Array(n / 2 + 1);
-  const re = new Float64Array(n), im = new Float64Array(n);
-  const hop = n / 2;
-  let cuadros = 0;
-  for (let s = 0; s + n <= Math.max(x.length, n); s += hop) {
-    for (let i = 0; i < n; i++) {
-      const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1));
-      re[i] = (x[s + i] ?? 0) * w; im[i] = 0;
-    }
-    fft(re, im);
-    for (let k = 0; k <= n / 2; k++) pot[k] += re[k] * re[k] + im[k] * im[k];
-    cuadros++;
-    if (s + n >= x.length) break;
-  }
-  return { pot, df: sr / n };
-}
-
-function medir(x, sr) {
-  let pico = 0, nan = 0, s = 0;
-  for (let i = 0; i < x.length; i++) {
-    const v = x[i];
-    if (!Number.isFinite(v)) { nan++; continue; }
-    const a = Math.abs(v); if (a > pico) pico = a;
-    s += v * v;
-  }
-  // Envolvente RMS en ventanas de 2 ms.
-  const w = Math.round(0.002 * sr);
-  const env = [];
-  for (let i = 0; i + w <= x.length; i += w) {
-    let e = 0; for (let j = 0; j < w; j++) e += x[i + j] * x[i + j];
-    env.push(Math.sqrt(e / w));
-  }
-  let iMax = 0; for (let i = 1; i < env.length; i++) if (env[i] > env[iMax]) iMax = i;
-  const eMax = env[iMax] || 1e-12;
-  const hastaDb = db => { const u = eMax * Math.pow(10, -db / 20); let k = 0; for (let i = 0; i < env.length; i++) if (env[i] > u) k = i; return +((k + 1) * 0.002).toFixed(3); };
-  const { pot, df } = espectro(x, sr);
-  let tot = 0, cen = 0, bajo = 0, kMax = 1, totM = 0, cenM = 0;
-  const bandas = { sub: 0, grave: 0, medio: 0, agudo: 0, aire: 0 };
-  for (let k = 1; k < pot.length; k++) {
-    const f = k * df, p = pot[k];
-    tot += p; cen += f * p;
-    const mg = Math.sqrt(p); totM += mg; cenM += f * mg;
-    if (f < 200) bajo += p;
-    if (p > pot[kMax]) kMax = k;
-    if (f < 60) bandas.sub += p; else if (f < 250) bandas.grave += p; else if (f < 2000) bandas.medio += p; else if (f < 6000) bandas.agudo += p; else bandas.aire += p;
-  }
-  for (const k in bandas) bandas[k] = +(bandas[k] / (tot || 1)).toFixed(3);
-  return {
-    pico: +pico.toFixed(4), picoDb: +(20 * Math.log10(pico || 1e-9)).toFixed(2), nan,
-    rms: +Math.sqrt(s / (x.length || 1)).toFixed(4),
-    ataqueMs: +(iMax * 2).toFixed(1), dur20: hastaDb(20), dur40: hastaDb(40),
-    centroide: Math.round(cen / (tot || 1)), centroideMag: Math.round(cenM / (totM || 1)), bajo200: +(bajo / (tot || 1)).toFixed(3),
-    dominante: +(kMax * df).toFixed(1), bandas,
-  };
-}
-
-// Salto máximo entre muestras consecutivas en [desde, hasta) (s).
-function saltoMax(x, sr, desde, hasta) {
-  let m = 0;
-  for (let i = Math.max(1, Math.floor(desde * sr)); i < Math.min(x.length, Math.floor(hasta * sr)); i++) m = Math.max(m, Math.abs(x[i] - x[i - 1]));
-  return m;
-}
-
-// Sonoridad aproximada (BS.1770: ponderación K = estante +4 dB arriba de 1.7 kHz + pasaaltos 38 Hz):
-// máximo "momentáneo" en ventanas de 400 ms y de 100 ms, en LUFS. Sirve para balancear la mezcla
-// (no para homologar): un golpe corto se compara bien con el de 100 ms.
-async function sonoridad(buffer, desde = 0, hasta = buffer.duration) {
-  const n = Math.floor((hasta - desde) * buffer.sampleRate);
-  const ctx = new OfflineAudioContext({ numberOfChannels: buffer.numberOfChannels, length: n, sampleRate: buffer.sampleRate });
-  const recorte = new AudioBuffer({ length: n, numberOfChannels: buffer.numberOfChannels, sampleRate: buffer.sampleRate });
-  for (let c = 0; c < buffer.numberOfChannels; c++) recorte.copyToChannel(buffer.getChannelData(c).subarray(Math.floor(desde * buffer.sampleRate), Math.floor(desde * buffer.sampleRate) + n), c);
-  const src = new AudioBufferSourceNode(ctx, { buffer: recorte });
-  const est = new BiquadFilterNode(ctx, { type: 'highshelf', frequency: 1681.97, gain: 4 });
-  const hp = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 38.13, Q: 20 * Math.log10(0.5003) });
-  src.connect(est).connect(hp).connect(ctx.destination);
-  src.start();
-  const k = await ctx.startRendering();
-  const ventana = async seg => {
-    const w = Math.floor(seg * k.sampleRate), paso = Math.floor(w / 4);
-    let max = 0;
-    for (let i = 0; i + w <= k.length; i += paso) {
-      let ms = 0;
-      for (let c = 0; c < k.numberOfChannels; c++) { const d = k.getChannelData(c); for (let j = i; j < i + w; j++) ms += d[j] * d[j]; }
-      max = Math.max(max, ms / w);
-    }
-    // Una señal mono en estéreo cuenta los dos canales (como en BS.1770).
-    return +(-0.691 + 10 * Math.log10(max || 1e-12)).toFixed(1);
-  };
-  return { m400: await ventana(0.4), m100: await ventana(0.1) };
-}
-
-// ── Motor en OfflineAudioContext ──────────────────────────────────────────────────────────────
-
-async function renderizar(seg, guion = [], { cfg = {}, antes = null } = {}) {
-  const ctx = new OfflineAudioContext({ numberOfChannels: 2, length: Math.ceil(seg * SR), sampleRate: SR });
-  const m = new AudioMotor();
-  m.setConfig(mezclar(CONFIG_DEFECTO, cfg));
-  await m.iniciar({ contexto: ctx, archivos: false });
-  if (antes) antes(m, ctx);
-  const grupos = new Map();
-  for (const [t, fn] of guion) {
-    const q = Math.round((t * SR) / 128) * 128 / SR;
-    if (q <= 0) { fn(m, ctx); continue; }
-    if (q >= seg) continue;
-    if (!grupos.has(q)) grupos.set(q, []);
-    grupos.get(q).push(fn);
-  }
-  for (const [q, fns] of grupos) ctx.suspend(q).then(() => { for (const f of fns) { try { f(m, ctx); } catch (e) { P.fallas.push('guion: ' + e.message); } } ctx.resume(); });
-  const buf = await ctx.startRendering();
-  return { buf, m };
-}
-
-// ── WAV ───────────────────────────────────────────────────────────────────────────────────────
-
-function wav16(buffer) {
-  const ch = buffer.numberOfChannels, n = buffer.length;
-  const dv = new DataView(new ArrayBuffer(44 + n * ch * 2));
-  const txt = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
-  txt(0, 'RIFF'); dv.setUint32(4, 36 + n * ch * 2, true); txt(8, 'WAVE'); txt(12, 'fmt ');
-  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, ch, true);
-  dv.setUint32(24, buffer.sampleRate, true); dv.setUint32(28, buffer.sampleRate * ch * 2, true);
-  dv.setUint16(32, ch * 2, true); dv.setUint16(34, 16, true); txt(36, 'data'); dv.setUint32(40, n * ch * 2, true);
-  const canales = Array.from({ length: ch }, (_, c) => buffer.getChannelData(c));
-  let o = 44;
-  for (let i = 0; i < n; i++) {
-    for (let c = 0; c < ch; c++) {
-      const d = (Math.random() - Math.random()) / 32768;        // dither TPDF
-      const v = Math.max(-1, Math.min(1, canales[c][i] + d));
-      dv.setInt16(o, Math.round(v * 32767), true); o += 2;
-    }
-  }
-  const bytes = new Uint8Array(dv.buffer);
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(s);
 }
 
 // ── Pruebas ───────────────────────────────────────────────────────────────────────────────────
@@ -317,7 +145,10 @@ async function prueba3() {
   for (let i = 0; i <= 10; i++) {
     const c = i / 10;
     const lect = [];
-    const guionN = [[0, m => { m.grave.objetivo(1, 0); m.grave.corte(c); }]];
+    // v3: el filtro nunca baja de 2.5× la fundamental (Grave.js); con el tono abajo de todo (41 Hz)
+    // ese piso queda debajo de corteMin y el corte recorre todo su rango. tono() mueve también el
+    // filtro: corte() va después (el último manda).
+    const guionN = [[0, m => { m.grave.objetivo(1, 0); m.grave.tono(0); m.grave.corte(c); }]];
     for (let t = 0.6; t < 3; t += 0.1) guionN.push([t, m => lect.push(m.grave.nivelActual)]);
     const { buf } = await renderizar(3, guionN);
     const x = medir(mono(buf, 0.6, 3), SR);
@@ -349,12 +180,13 @@ async function prueba3() {
   const rmsMin = Math.min(...filas.map(f => f.rms)), rmsMax = Math.max(...filas.map(f => f.rms));
   chequear('3 nivel del grave parejo en el barrido (±3 dB de RMS)', 20 * Math.log10(rmsMax / rmsMin) < 6, `(${filas.map(f => f.rms).join(', ')})`);
 
-  // Fundido del grave: objetivo(1→0, 2 s) baja sin saltos y llega a silencio.
-  const { buf } = await renderizar(5, [[0, m => { m.grave.objetivo(1, 0); m.grave.corte(0.5); }], [1.5, m => m.grave.objetivo(0, 2)]]);
+  // Fundido del grave: objetivo(1→0, 2 s) baja sin saltos y llega a silencio (v3: después de la cola
+  // de la sala del pad, 1.6 s).
+  const { buf } = await renderizar(7.5, [[0, m => { m.grave.objetivo(1, 0); m.grave.corte(0.5); }], [1.5, m => m.grave.objetivo(0, 2)]]);
   const x = mono(buf);
   const antes = medir(x.slice(Math.floor(1.0 * SR), Math.floor(1.5 * SR)), SR).rms;
   const medio = medir(x.slice(Math.floor(2.4 * SR), Math.floor(2.6 * SR)), SR).rms;
-  const despues = medir(x.slice(Math.floor(3.7 * SR), Math.floor(5 * SR)), SR).pico;
+  const despues = medir(x.slice(Math.floor(6.0 * SR), Math.floor(7.5 * SR)), SR).pico;
   chequear('3 grave.objetivo(0, 2 s): fundido gradual a silencio', medio < antes && medio > antes * 0.05 && despues < 1e-4, `(rms antes ${antes}, a mitad ${medio}, pico después ${despues})`);
   // El camino de ganancia del grave, exacto: se desconecta lo que suena y entra una constante 0.1
   // donde entraría la señal. La salida ES la curva de ganancia. Guion con las trampas conocidas:
@@ -368,6 +200,7 @@ async function prueba3() {
     antes: (m, ctx) => {
       const n = m.grave._n;
       n.resp.disconnect();
+      n.humedo.disconnect();          // v3: la sala del pad no (convolucionaría la constante)
       const k = new ConstantSourceNode(ctx, { offset: 0.1 });
       k.connect(n.nivA);
       k.start(0);

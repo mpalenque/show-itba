@@ -1,6 +1,8 @@
 // Las capas generadas: la horizontal blanco y negro y los cuatro elementos (Fuego, Agua, Tierra,
 // Aire). Cada una se dibuja a su propio destino (FBO) que cubre toda la pantalla; la composición
-// después las mezcla con la costura, las ranuras de los golpes y la llamada.
+// después las reparte con los territorios (y las mezcla donde se superponen), las ranuras de los
+// golpes y la llamada. Fuego y Agua son los protagonistas de la escaleta (enormes, en color, en una
+// pantalla LED): tienen que leerse de lejos como fuego y como agua, sin ningún brillo agregado.
 //
 // Uniformes comunes: uRes (px del destino), uAsp (ancho/alto de la PANTALLA, para que nada se
 // estire), uT (tiempo propio del elemento: corre más rápido con la energía), uEnergia (0..1).
@@ -19,6 +21,8 @@ ${RUIDO}
 // ── Horizontal: ESTRICTAMENTE blanco y negro ────────────────────────────────────────────────────
 // 'linea': fondo negro y una línea blanca nítida a la altura pedida, apenas orgánica (sin halo).
 // 'horizonte': blanco arriba, negro abajo, borde nítido con la misma ondulación.
+// uDespliegue: la línea crece desde el centro; sólo se ve donde |x − 0.5| < 0.5·despliegue, con las
+// puntas nítidas y apenas redondeadas.
 export const FS_HORIZONTAL = /* glsl */ `${CABECERA}
 out vec4 salida;
 uniform vec2 uRes;
@@ -27,6 +31,7 @@ uniform float uAltura;   // 0 abajo .. 1 arriba (= y GL)
 uniform float uGrosor;   // fracción del alto
 uniform float uPulso;    // 0..1
 uniform float uEstilo;   // 0 línea, 1 horizonte
+uniform float uDespliegue; // 0..1: medio ancho visible / 0.5
 ${RUIDO}
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
@@ -34,18 +39,31 @@ void main() {
   float x = uv.x * asp;
   // Ondula MUY poco: unos pocos px a 1080, lento. Se tiene que leer como una recta viva.
   float ond = 0.0021 * ruido(vec2(x * 1.15, uT * 0.11)) + 0.0006 * ruido(vec2(x * 5.3 + 3.0, uT * 0.33));
-  float y0 = uAltura + ond;
+  // La línea nunca se sale de la pantalla: con el fader al tope (o abajo de todo) quedaba media línea
+  // afuera (se veía de la mitad del grosor, cortada contra el borde). El recorrido va de margen a
+  // 1 − margen (medio grosor + la ondulación + 1.5 px). El horizonte sí va de borde a borde.
+  float marg = uGrosor * 0.55 + 0.003 + 1.5 / uRes.y;
+  float y0 = (uEstilo < 0.5 ? mix(marg, 1.0 - marg, uAltura) : uAltura) + ond;
   float dy = (uv.y - y0) * uRes.y;                         // px con signo
   float mitad = max(0.6, uGrosor * uRes.y * 0.5) * (1.0 + 0.10 * ruido(vec2(x * 2.7, uT * 0.17)));
+  // Despliegue: px más allá de la punta (> 0 afuera). La punta se redondea apenas: cerca del canto
+  // de arriba y de abajo de la línea retrocede un poco (un cuarto de su grosor como mucho).
+  float ady = abs(dy);
+  float fuera = (abs(uv.x - 0.5) - 0.5 * uDespliegue) * uRes.x;
+  float r = clamp(ady / max(mitad, 0.6), 0.0, 1.0);
+  fuera += mitad * 0.5 * (1.0 - sqrt(max(0.0, 1.0 - r * r)));
+  float largo = uDespliegue >= 0.9995 ? 1.0 : (uDespliegue <= 0.0005 ? 0.0 : 1.0 - smoothstep(-0.6, 0.6, fuera));
   float c;
   if (uEstilo < 0.5) {
-    float ady = abs(dy);
     c = 1.0 - smoothstep(mitad - 0.7, mitad + 0.7, ady);   // sólo la línea: nada de halo
   } else {
     c = smoothstep(-0.8, 0.8, dy);                          // borde nítido, sin halo
     // El blanco de arriba no es plano: respira apenas (sigue siendo gris puro).
     c *= 1.0 - 0.06 * smoothstep(0.0, 1.0, uv.y - y0) * (0.5 + 0.5 * ruido(vec2(x * 0.8, uv.y * 1.5 + uT * 0.05)));
+    // En el horizonte el blanco también crece desde el centro (sin redondeo: es un plano).
+    largo = uDespliegue >= 0.9995 ? 1.0 : (uDespliegue <= 0.0005 ? 0.0 : 1.0 - smoothstep(-0.6, 0.6, (abs(uv.x - 0.5) - 0.5 * uDespliegue) * uRes.x));
   }
+  c *= largo;
   // Grano fílmico sutil: más en lo claro, casi nada en el negro (negro = sin luz en el proyector).
   float g = hash13(vec3(gl_FragCoord.xy, floor(uT * 24.0))) - 0.5;
   c += g * (0.006 + 0.07 * c);
@@ -54,114 +72,117 @@ void main() {
 `;
 
 // ── e0 Fuego ────────────────────────────────────────────────────────────────────────────────────
-// Un muro de fuego lento: fbm con dominio deformado que sube, lenguas finas (crestas del ruido) y
-// algunas brasas. Rampa de cuerpo negro: negro → rojo → naranja → amarillo → blanco.
+// Un muro de llamas que sube y llena la pantalla (también un territorio angosto tiene que verse como
+// fuego): lenguas verticales con huecos oscuros entre ellas, más calientes abajo, con puntas rojas que
+// se cortan. El ruido avanza hacia abajo en el espacio (las llamas suben), con el dominio deformado
+// por otro ruido más lento (el bamboleo), una parte "crestada" (1 − |ruido|) que da los bordes
+// recortados de las lenguas y un detalle fino que los deshilacha. Rampa de cuerpo negro: negro → rojo
+// → naranja → amarillo → amarillo pálido. Sin brasas, sin halo: nada de brillo agregado.
 export const FS_FUEGO = /* glsl */ `${ENTRADA}
 vec3 paleta(float h) {
   h = clamp(h, 0.0, 1.0);
-  vec3 c = mix(vec3(0.0), vec3(0.30, 0.015, 0.005), smoothstep(0.02, 0.22, h));
-  c = mix(c, vec3(0.78, 0.10, 0.015), smoothstep(0.18, 0.42, h));
-  c = mix(c, vec3(1.00, 0.42, 0.04), smoothstep(0.38, 0.64, h));
-  c = mix(c, vec3(1.00, 0.76, 0.28), smoothstep(0.60, 0.84, h));
-  c = mix(c, vec3(1.00, 0.97, 0.86), smoothstep(0.82, 1.00, h));
+  vec3 c = mix(vec3(0.0), vec3(0.30, 0.018, 0.005), smoothstep(0.03, 0.20, h));
+  c = mix(c, vec3(0.78, 0.10, 0.012), smoothstep(0.17, 0.40, h));
+  c = mix(c, vec3(1.00, 0.36, 0.03), smoothstep(0.36, 0.60, h));
+  c = mix(c, vec3(1.00, 0.62, 0.12), smoothstep(0.56, 0.80, h));
+  c = mix(c, vec3(1.00, 0.86, 0.46), smoothstep(0.80, 1.00, h));
   return c;
-}
-float brasas(vec2 p, float t) {
-  float s = 0.0;
-  for (int k = 0; k < 2; k++) {
-    float fk = float(k);
-    vec2 q = p * (7.0 + fk * 5.0);
-    q.y -= t * (0.55 + 0.35 * fk);
-    q.x += 0.35 * sin(q.y * 0.55 + fk * 2.0 + t * 0.3);
-    vec2 id = floor(q), f = fract(q) - 0.5;
-    float h = hash12(id + fk * 37.0);
-    if (h > 0.82) {
-      vec2 o = (hash22(id + 3.1) - 0.5) * 0.6;
-      float d = length(f - o);
-      float vive = 0.5 + 0.5 * sin(t * (3.0 + 4.0 * h) + h * 50.0);
-      s += smoothstep(0.075, 0.0, d) * vive * (0.6 + 0.4 * fk);
-    }
-  }
-  return s;
-}
-void main() {
-  vec2 uv = gl_FragCoord.xy / uRes;
-  vec2 p = (uv - 0.5) * vec2(uAsp, 1.0);
-  float t = uT * 0.42;
-  // Estirado en vertical: llamas, no nubes.
-  vec2 q = p * vec2(1.7, 0.95) * 1.9;
-  vec2 w = vec2(fbm4(q * 0.9 + vec2(0.0, -t * 0.9)),
-                fbm4(q * 1.1 + vec2(5.2, -t * 1.3)));
-  vec2 r = q + 1.35 * w + vec2(0.0, -t * 1.6);
-  float f = fbm5(r);
-  // Crestas finas: lenguas que se separan del cuerpo.
-  float cresta = 1.0 - abs(ruido(r * 1.6 + vec2(0.0, -t * 0.8)));
-  cresta = pow(cresta, 7.0);
-  float alt = uv.y;                                        // 0 abajo, 1 arriba
-  float base = mix(0.86, 0.20, smoothstep(0.0, 1.0, alt)); // más caliente abajo, pero llena todo
-  float calor = (f * 0.55 + 0.5) * 1.05 + base - 0.62;
-  calor += cresta * 0.22 * (1.0 - alt * 0.5);
-  calor *= 1.0 + 0.35 * uEnergia;
-  calor = clamp(calor, 0.0, 1.2);
-  vec3 col = paleta(pow(calor, 1.25));
-  // Humo rojo oscuro arriba para que lo frío no sea negro plano.
-  col += vec3(0.09, 0.012, 0.004) * smoothstep(0.35, 1.0, alt) * (0.6 + 0.4 * fbm3(p * 2.0 + vec2(0.0, -t * 0.5)));
-  // (Sin brasas: nada de brillos agregados.)
-  col *= 1.0 + 0.25 * uEnergia;
-  salida = vec4(col, 1.0);
-}
-`;
-
-// ── e1 Agua ─────────────────────────────────────────────────────────────────────────────────────
-// Bajo el agua: azul profundo, una red de cáusticas que se mueve (más fuerte cerca de la superficie,
-// con un poco de dispersión de color), rayos de luz desde arriba y una ondulación lenta de todo.
-export const FS_AGUA = /* glsl */ `${ENTRADA}
-// Cáusticas: bordes de un Voronoi con puntos que giran y dominio deformado. exp(-borde) da líneas
-// finas y brillantes con caída suave, que es como se ve la luz concentrada en el fondo.
-float causticas(vec2 p, float t) {
-  p += 0.42 * vec2(ruido(p * 0.45 + vec2(t * 0.11, 0.0)), ruido(p * 0.45 + vec2(5.0, t * 0.09)));
-  vec2 n = floor(p), f = fract(p);
-  float d1 = 8.0, d2 = 8.0;
-  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-    vec2 g = vec2(float(i), float(j));
-    vec2 h = hash22(n + g);
-    vec2 o = 0.5 + 0.42 * senoR(t * (0.5 + 0.6 * h.yx) + 6.2831 * h);
-    vec2 r = g + o - f;
-    float d = dot(r, r);
-    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-  }
-  float borde = sqrt(d2) - sqrt(d1);
-  return exp(-borde * 17.0) * 0.9;   // líneas finas, sin halo alrededor
 }
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   vec2 p = (uv - 0.5) * vec2(uAsp, 1.0);
   float t = uT;
-  vec2 o = vec2(ruido(p * 1.3 + vec2(t * 0.05, 0.0)), ruido(p * 1.3 + vec2(4.0, t * 0.045)));
-  vec2 pw = p + 0.02 * o;
-  float prof = 1.0 - uv.y;                                 // 0 superficie (arriba) .. 1 fondo
-  vec3 col = mix(vec3(0.02, 0.15, 0.28), vec3(0.002, 0.012, 0.045), smoothstep(0.0, 1.0, prof));
-  col += vec3(0.0, 0.035, 0.06) * (0.5 + 0.5 * fbm3(pw * 1.1 + vec2(0.0, t * 0.025)));
-  // Dos redes a distinta escala; la grande con dispersión (R y B corridos).
-  float tc = t * 0.42;
-  vec2 cq = pw * 4.3;
-  vec2 dsp = vec2(0.010, 0.004);
-  float aR = causticas(cq + dsp, tc), aG = causticas(cq, tc), aB = causticas(cq - dsp, tc);
-  float b = causticas(pw * 7.1 + 11.0, tc * 1.25 + 3.0);
-  vec3 caus = vec3(aR, aG, aB) * 0.8 + b * 0.32 + vec3(aG * b) * 1.1;
-  float cerca = mix(1.0, 0.18, smoothstep(0.0, 1.0, prof));
-  // Las cáusticas se ven más en unas zonas que en otras (como sobre un fondo irregular).
-  float zonas = 0.35 + 0.65 * smoothstep(-0.45, 0.45, fbm3(pw * 0.9 + vec2(t * 0.02, 3.0)));
-  col += caus * vec3(0.30, 0.68, 0.86) * cerca * zonas * (0.9 + 0.7 * uEnergia);
-  // (Sin rayos de luz: nada de brillos agregados.)
-  // Partículas en suspensión, pocas y tenues.
-  vec2 g = pw * 24.0 + vec2(t * 0.05, t * 0.10);
-  vec2 gid = floor(g);
-  if (hash12(gid) > 0.94) {
-    vec2 gf = fract(g) - 0.5 - (hash22(gid) - 0.5) * 0.5;
-    col += vec3(0.4, 0.65, 0.75) * smoothstep(0.06, 0.0, length(gf)) * 0.3 * (0.3 + 0.7 * cerca);
+  float alt = uv.y;                                         // 0 abajo, 1 arriba
+  // Más apretado en x que en y: lenguas, no nubes.
+  vec2 q = vec2(p.x * 3.8, p.y * 1.6);
+  // Bamboleo lento (las llamas se mecen) y el cuerpo que sube rápido.
+  vec2 w = vec2(fbm3(q * 0.5 + vec2(0.0, -t * 0.45)), fbm3(q * 0.5 + vec2(3.7, -t * 0.57)));
+  vec2 r = q + vec2(1.05, 0.55) * w + vec2(0.0, -t * 1.75);
+  float n = fbm5(r);
+  // Detalle que sube más rápido (las lenguas chicas que se desprenden) y uno más fino todavía, que
+  // deshilacha los bordes: sin él el fuego se ve fuera de foco en una pantalla grande.
+  float d = fbm3(r * 2.3 + vec2(0.0, -t * 1.2) + 9.0);
+  float d2 = ruido(vec2(r.x * 6.5, r.y * 3.2) + vec2(0.0, -t * 2.6) + w * 1.5);
+  // Lenguas: crestas del ruido estiradas hacia arriba (bordes recortados).
+  float lengua = 1.0 - abs(ruido(vec2(r.x * 1.25, r.y * 0.5) + w * 0.5));
+  lengua *= lengua;
+  // El calor: cae poco con la altura (es un muro de fuego: hay llamas en toda la pantalla, también
+  // arriba) y el ruido lo talla en lenguas con huecos oscuros entre ellas.
+  float calor = 0.66 - 0.58 * alt + 1.50 * n + 0.42 * d * (1.0 - 0.3 * alt) + 0.36 * (lengua - 0.4) + 0.16 * d2;
+  // Parpadeo grande y lento (todo el muro respira, como una fogata).
+  calor += 0.06 * ruido(vec2(p.x * 0.7, t * 0.9));
+  calor *= 1.0 + 0.30 * uEnergia;
+  // Rodilla suave arriba: lo muy caliente sigue teniendo dibujo (amarillo → naranja) en vez de
+  // quedar en una mancha blanca pareja; abajo, pendiente fuerte (las lenguas se cortan nítidas).
+  float c0 = max(calor * 1.25 - 0.08, 0.0);
+  float h = c0 < 0.6 ? c0 : 0.6 + 0.4 * (1.0 - exp(-(c0 - 0.6) * 2.2));
+  vec3 col = paleta(h);
+  // Humo rojo muy oscuro arriba, para que lo frío no sea un negro plano.
+  col += vec3(0.10, 0.013, 0.004) * smoothstep(0.30, 1.0, alt) * (0.55 + 0.45 * fbm3(p * 1.8 + vec2(0.0, -t * 0.35)));
+  col *= 1.0 + 0.20 * uEnergia;
+  salida = vec4(col, 1.0);
+}
+`;
+
+// ── e1 Agua ─────────────────────────────────────────────────────────────────────────────────────
+// Agua clara que corre: turquesa arriba, azul hondo abajo, manchas más claras y más oscuras (como un
+// fondo irregular visto a través del agua), una red de cáusticas de líneas finas y nítidas que se
+// mueve y ondula, y vetas de corriente que la cruzan hacia la derecha. Todo pasa por una refracción
+// que fluye (la superficie). Sin rayos de luz ni brillos con halo: las cáusticas son líneas, no luces.
+export const FS_AGUA = /* glsl */ `${ENTRADA}
+// Cáusticas: bordes de un Voronoi con puntos que se mueven y el dominio deformado (celdas curvas,
+// como las de la luz en el fondo de una pileta). Devuelve 1 sobre la línea, 0 lejos; el canto de la
+// línea es nítido (~1.5 px de transición, por la derivada de pantalla) y no hay nada afuera de su
+// grosor (nada de halo).
+float causticas(vec2 p, float t, float grosor) {
+  p += 0.55 * vec2(ruido(p * 0.37 + vec2(t * 0.10, 0.0)), ruido(p * 0.37 + vec2(5.0, t * 0.08)));
+  vec2 n = floor(p), f = fract(p);
+  float d1 = 8.0, d2 = 8.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 g = vec2(float(i), float(j));
+    vec2 h = hash22(n + g);
+    vec2 o = 0.5 + 0.42 * senoR(t * (0.45 + 0.5 * h.yx) + 6.2831 * h);
+    vec2 r = g + o - f;
+    float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
   }
-  col *= 1.0 + 0.18 * uEnergia;
+  float borde = sqrt(d2) - sqrt(d1);
+  float aa = fwidth(borde) + 1e-4;
+  return 1.0 - smoothstep(grosor * 0.45, grosor + aa, borde);
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec2 p = (uv - 0.5) * vec2(uAsp, 1.0);
+  float t = uT;
+  // La superficie: una refracción que fluye hacia la derecha (el agua corre).
+  vec3 n1 = ruidoD(p * 1.9 + vec2(-t * 0.16, t * 0.03));
+  vec3 n2 = ruidoD(p * 4.3 + vec2(-t * 0.34, -t * 0.05) + 7.0);
+  vec2 pw = p + (n1.yz * 0.65 + n2.yz * 0.3) * 0.028;
+  float prof = 1.0 - uv.y;                                 // 0 arriba .. 1 abajo
+  // Color del agua: turquesa → azul → azul hondo, con manchas grandes que derivan.
+  vec3 col = mix(vec3(0.04, 0.45, 0.60), vec3(0.015, 0.27, 0.49), smoothstep(0.0, 0.55, prof));
+  col = mix(col, vec3(0.008, 0.14, 0.35), smoothstep(0.45, 1.05, prof));
+  float manchas = fbm3(pw * 1.1 + vec2(-t * 0.03, t * 0.01));
+  col *= 0.78 + 0.45 * smoothstep(-0.5, 0.5, manchas);
+  // Vetas de corriente: bandas finas estiradas en x que corren hacia la derecha (más claras).
+  float v1 = ruido(vec2(pw.x * 0.9 - t * 0.55, pw.y * 11.0));
+  float v2 = ruido(vec2(pw.x * 1.4 - t * 0.80, pw.y * 17.0 + 4.0));
+  float vetas = smoothstep(0.5, 0.85, v1) * 0.6 + smoothstep(0.55, 0.9, v2) * 0.4;
+  col += vec3(0.05, 0.15, 0.17) * vetas * (0.6 + 0.4 * (1.0 - prof));
+  // Dos redes de cáusticas a distinta escala que se mueven distinto; donde se cruzan, más luz. La
+  // intensidad cambia por zonas y a lo largo de cada línea (tramos que se apagan): no es una red
+  // pareja como una malla.
+  float tc = t * 0.5;
+  float a = causticas(pw * 5.2 + vec2(-t * 0.07, 0.0), tc, 0.030);
+  float b = causticas(pw * 8.4 + vec2(11.0 - t * 0.12, 2.0), tc * 1.25 + 3.0, 0.042);
+  float ka = smoothstep(-0.30, 0.45, fbm3(pw * 3.1 + vec2(t * 0.06, 7.0)));
+  float kb = smoothstep(-0.20, 0.50, fbm3(pw * 3.7 + vec2(-t * 0.05, 1.0)));
+  float zonas = 0.55 + 0.45 * smoothstep(-0.4, 0.4, fbm3(pw * 0.85 + vec2(t * 0.02, 3.0)));
+  float cerca = mix(1.0, 0.62, smoothstep(0.0, 1.0, prof));
+  float luz = max(a * (0.25 + 0.75 * ka), b * kb * 0.75) + a * b * 0.3;
+  luz *= zonas * cerca * (0.9 + 0.5 * uEnergia);
+  col = mix(col, vec3(0.64, 0.93, 1.0), clamp(luz, 0.0, 1.0) * 0.78);
+  col *= 1.0 + 0.15 * uEnergia;
   salida = vec4(col, 1.0);
 }
 `;

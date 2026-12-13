@@ -173,9 +173,11 @@ export class SocketLocal {
     // Desde la salida.
     if (!DESDE_SALIDA.has(m.t)) return;
     if (m.t === 'estado' && esObjeto(m.persistente)) {
-      // Al instante si cambió la escena o las capas; si sólo se movió la línea, una vez por segundo.
+      // Al instante si cambió la escena, el fondo, la mezcla, la llamada, el apagón o el modo/lado de
+      // un territorio; si sólo se movió un borde, una vez por segundo.
       const p = m.persistente;
-      const firma = `${p.escena}|${p.base}|${p.nuevo}|${p.completa}|${p.llamadaAbierta}|${p.pendiente}|${p.modo}`;
+      const terr = Array.isArray(p.territorios) ? p.territorios.map(t => `${t?.lado}${t?.modo}`).join(',') : '';
+      const firma = `${p.escena}|${p.base}|${p.mezclado}|${p.llamadaAbierta}|${p.apagado}|${terr}`;
       if (firma !== this.firmaFoto || Date.now() - this.ultimaFoto > 1000) {
         this.firmaFoto = firma;
         this.ultimaFoto = Date.now();
