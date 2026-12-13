@@ -947,6 +947,59 @@ try {
   await p.ev(`document.querySelectorAll('details').forEach(d => d.open = false)`);
   ok('Mac: sin desborde horizontal', await p.ev(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`));
 
+  // ── Vista SIMPLE: escenas (número y nombre), la cámara en chico y la llamada ──
+  console.log('\n── Vista simple (Mac) ──');
+  // Fracción de píxeles claros de un canvas (¿se dibujó la imagen?).
+  const claros = sel => p.ev(`(() => { const c = document.querySelector(${JSON.stringify(sel)}); if (!c || !c.width || !c.height) return -1;
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0, t = 0;
+    for (let i = 0; i < d.length; i += 32) { t++; if (d[i] + d[i + 1] + d[i + 2] > 150) n++; } return n / t; })()`);
+  const visible = sel => `(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; })()`;
+  await p.ev('scrollTo(0, 0)');
+  ok('arranca en la vista COMPLETA (con COMPLETA marcado)', await p.ev(`document.body.dataset.vista === 'completa' && document.querySelector('.vista-sel [data-vista="completa"]').classList.contains('activo')`));
+  await H.click(`document.querySelector('.vista-sel [data-vista="simple"]')`);
+  await sleep(500);
+  ok('botón SIMPLE → vista simple: se esconden los paneles y las pastillas', await p.ev(`document.body.dataset.vista === 'simple' && botonera.vista === 'simple' &&
+    document.querySelector('.vista-sel [data-vista="simple"]').classList.contains('activo') &&
+    !${visible('.columnas')} && !${visible('.pastillas')} && ${visible('.simple')}`));
+  ok('vista simple: 7 escenas grandes con número y nombre, sin la explicación ni la tecla', await p.ev(`(() => { const b = [...document.querySelectorAll('.escena')];
+    return b.length === 7 && b.every(x => { const r = x.getBoundingClientRect(); return r.height >= 110 && r.width > 150 && r.bottom < innerHeight &&
+      x.querySelector('.esc-nombre').getBoundingClientRect().height > 0 && x.querySelector('.esc-detalle').getBoundingClientRect().height === 0 &&
+      x.querySelector('.esc-tecla').getBoundingClientRect().height === 0; }); })()`));
+  ok('vista simple: entra entera en la pantalla (sin scroll)', await p.ev(`document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= document.documentElement.clientWidth`),
+    String(await p.ev('document.documentElement.scrollHeight')));
+  const rCam = await p.ev(`(() => { const r = document.querySelector('.simple-camara .vista').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; })()`);
+  ok('vista simple: la cámara en chico (16:9, como mucho 250 px de alto)', rCam.h >= 120 && rCam.h <= 250 && Math.abs(rCam.w / rCam.h - 16 / 9) < 0.05, JSON.stringify(rCam));
+  ok('vista simple: la cámara muestra la imagen (las miniaturas de la salida)', (await claros('.simple-camara canvas')) > 0.01, String(await claros('.simple-camara canvas')));
+  ok('vista simple: la cámara cuenta las personas', (await p.ev(`document.querySelector('.simple-camara .chip').textContent`)) === '2 PERSONAS');
+  ok('vista simple: la llamada muestra lo que recibe la salida', (await claros('.simple-llamada canvas')) > 0.01, String(await claros('.simple-llamada canvas')));
+  falsa.est.llamada.abierta = false; falsa.est.llamada.ring = false;
+  await sleep(300);
+  ok('vista simple: llamada con video y cerrada → LISTA', (await p.ev(`document.querySelector('.simple-llamada .chip').textContent`)) === 'LISTA');
+  ok('vista simple: con video no aparece CAPTURAR', await p.ev(`document.querySelector('.capturar-simple').hidden`));
+  falsa.est.llamada.conectada = false;
+  await sleep(300);
+  ok('vista simple: sin video (y fuente = ventana capturada) → SIN VIDEO y aparece CAPTURAR', (await p.ev(`document.querySelector('.simple-llamada .chip').textContent`)) === 'SIN VIDEO' &&
+    await p.ev(visible('.capturar-simple')));
+  falsa.est.llamada.conectada = true;
+  marcar();
+  await H.click(`document.querySelector('.escena[data-id="4"]')`);
+  ok('vista simple: tocar la escena 4 la dispara', (await esperarMsj(x => x.t === 'escena'))?.id === '4');
+  await sleep(400);
+  ok('vista simple: con la llamada abierta → EN PANTALLA', (await p.ev(`document.querySelector('.simple-llamada .chip').textContent`)) === 'EN PANTALLA');
+  await H.captura('19-mac-simple.png');
+  marcar(); await H.tecla('1');
+  ok('vista simple: las teclas siguen andando (1 → escena 1)', (await esperarMsj(x => x.t === 'escena'))?.id === '1');
+  marcar(); await H.tecla('b');
+  ok('vista simple: B → golpe bombo', (await esperarMsj(x => x.t === 'accion' && x.a === 'golpe'))?.s === 'bombo');
+  await p.send('Page.reload', {});
+  await p.esperar('window.botonera && botonera.S.salida.viva && botonera.ctx.estadoFresco() && botonera.S.mini.img', 15000);
+  await sleep(500);
+  ok('vista simple: queda recordada al recargar', await p.ev(`document.body.dataset.vista === 'simple' && ${visible('.simple-camara canvas')} && !${visible('.columnas')}`));
+  await H.tecla('v');
+  await sleep(500);
+  ok('tecla V → vuelve a la vista COMPLETA (3 columnas, cámara dibujada)', await p.ev(`document.body.dataset.vista === 'completa' && ${visible('.columnas')} && !${visible('.simple')} && botonera.columnas === 3`) &&
+    (await claros('#panel-camara canvas')) > 0.01);
+
   // ── La salida se cae ──
   const deslA = `document.querySelector('#panel-entrada .fila-desl.apilado')`;
   // (Relativo al panel: el aviso grande de arriba corre toda la página, a propósito.)
@@ -1047,6 +1100,15 @@ try {
   await HI.capturaPanel('22-ipad-entrada.png', '#panel-entrada');
   await HI.capturaPanel('23-ipad-camara.png', '#panel-camara');
   await HI.captura('24-ipad-completa.png', { completa: true });
+  await pi.ev(`document.querySelector('.vista-sel [data-vista="simple"]').click()`);
+  await sleep(600);
+  ok('iPad: vista simple entra entera (sin scroll) con cámara y llamada', await pi.ev(`document.body.dataset.vista === 'simple' &&
+    document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+    document.querySelector('.simple-camara canvas').getBoundingClientRect().height > 100 && document.querySelector('.simple-llamada canvas').getBoundingClientRect().height > 100`),
+    String(await pi.ev('document.documentElement.scrollHeight')));
+  await HI.captura('25-ipad-simple.png');
+  await pi.ev(`document.querySelector('.vista-sel [data-vista="completa"]').click()`);
+  await sleep(300);
   ok('iPad: cero errores de consola', pi.errores.length === 0, pi.errores.join(' | '));
   ok('iPad: cero avisos internos de la botonera', pi.logs.filter(l => l.startsWith('[warning]') && l.includes('[botonera]')).length === 0);
   pi.cerrar();
@@ -1084,6 +1146,19 @@ try {
   await HT.capturaPanel('32-telefono-linea.png', '#panel-linea');
   await HT.capturaPanel('33-telefono-audio.png', '#panel-audio');
   await HT.capturaPanel('34-telefono-camara.png', '#panel-camara');
+  const pv = await HT.centro(`document.querySelector('.vista-sel [data-vista="simple"]')`);
+  await toque(pt, 'touchStart', pv.x, pv.y); await toque(pt, 'touchEnd');
+  await sleep(600);
+  ok('teléfono: vista simple — 7 escenas, cámara y llamada sin desborde', await pt.ev(`document.body.dataset.vista === 'simple' &&
+    [...document.querySelectorAll('.escena')].every(b => { const r = b.getBoundingClientRect(); return r.width > 80 && r.height >= 80; }) &&
+    document.querySelector('.simple-camara canvas').getBoundingClientRect().width > 150 && document.querySelector('.simple-llamada canvas').getBoundingClientRect().width > 150 &&
+    document.documentElement.scrollWidth <= document.documentElement.clientWidth`));
+  ok('teléfono: vista simple — los nombres de las escenas entran enteros', await pt.ev(`[...document.querySelectorAll('.esc-nombre')].every(n => n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().right <= n.closest('.escena').getBoundingClientRect().right)`));
+  await HT.captura('35-telefono-simple.png');
+  const pv2 = await HT.centro(`document.querySelector('.vista-sel [data-vista="completa"]')`);
+  await toque(pt, 'touchStart', pv2.x, pv2.y); await toque(pt, 'touchEnd');
+  await sleep(300);
+  ok('teléfono: COMPLETA vuelve a los paneles', await pt.ev(`document.body.dataset.vista === 'completa'`));
   ok('teléfono: cero errores de consola', pt.errores.length === 0, pt.errores.join(' | '));
   ok('teléfono: cero avisos internos de la botonera', pt.logs.filter(l => l.startsWith('[warning]') && l.includes('[botonera]')).length === 0);
   pt.cerrar();

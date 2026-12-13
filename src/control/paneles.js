@@ -193,11 +193,22 @@ export function cabecera(ctx) {
   const avisos = h('div', { class: 'avisos' });
   let firmaAvisos = '';
 
+  // SIMPLE / COMPLETA: la vista simple deja sólo las escenas, la cámara y la llamada (ver simple.js).
+  const botonesVista = [['simple', 'SIMPLE', 'Sólo las escenas, la cámara en chico y la llamada'], ['completa', 'COMPLETA', 'Todos los paneles y ajustes']]
+    .map(([v, texto, titulo]) => {
+      const b = h('button', { type: 'button', 'data-vista': v, title: `${titulo} · tecla V` }, texto);
+      b.addEventListener('click', () => ctx.ponerVista(v));
+      return b;
+    });
+  const selVista = h('div', { class: 'vista-sel', role: 'group', 'aria-label': 'Vista de la botonera' }, botonesVista);
+  ctx.on('vista', v => { for (const b of botonesVista) clase(b, 'activo', b.dataset.vista === v); });
+
   const escenas = barraEscenas(ctx);
   const el = h('header', { class: 'cabecera' },
     h('div', { class: 'barra' },
       h('div', { class: 'marca' }, 'ITBA', h('span', {}, '·'), 'BOTONERA'),
       h('div', { class: 'pastillas' }, Object.values(P).map(p => p.el)),
+      selVista,
       reloj),
     // Las escenas van arriba de los avisos: cuando aparece un aviso los botones de escena NO se mueven.
     escenas.el,
@@ -365,6 +376,9 @@ function barraEscenas(ctx) {
       else if (esperando) txt = 'EN ESPERA';
       else if (enviando) txt = 'ENVIANDO…';
       poner(x.estado, txt);
+      // En la vista simple «EN PANTALLA» queda en el punto rojo (lo demás —SONANDO, QUIEBRE…— se lee).
+      const normal = txt === 'EN PANTALLA' ? '1' : '';
+      if (x.estado.dataset.normal !== normal) x.estado.dataset.normal = normal;
       poner(x.tiempo, esActiva && e ? mmss(num(e.escenaSeg, NaN)) : '');
     }
   }
@@ -1109,9 +1123,12 @@ export function panelCamara(ctx) {
   const local = SIN_SERVIDOR || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   let video = null, idAbierto = null;
   const enVivo = () => video && video.readyState >= 2;
+  // La imagen que se dibuja (la cámara local o la miniatura de la salida): la usa también la vista simple.
+  const fuente = () => ({ img: enVivo() ? video : S.mini.img, fresca: enVivo() || ctx.fresco('mini'), espejar: enVivo() && !!S.config.camara.espejo });
+  const alCuadro = new Set();     // otras vistas que se redibujan con cada cuadro de la cámara local
+  const marcarVistas = () => { lienzo.sucio = true; for (const f of alCuadro) f(); };
   const lienzo = ctx.lienzo(new Lienzo('lienzo', (g, W, H) => dibujarCamara(g, W, H, {
-    img: enVivo() ? video : S.mini.img, fresca: enVivo() || ctx.fresco('mini'), espejar: enVivo() && !!S.config.camara.espejo,
-    personas: ctx.personas(), cfg: S.config, estado: ctx.estadoFresco(), fijando: S.fijando, hover: S.hover,
+    ...fuente(), personas: ctx.personas(), cfg: S.config, estado: ctx.estadoFresco(), fijando: S.fijando, hover: S.hover,
   })));
   async function abrirLocal() {
     if (!local || !navigator.mediaDevices?.getUserMedia) return;
@@ -1137,12 +1154,12 @@ export function panelCamara(ctx) {
           if (video !== v) return;
           st.getTracks().forEach(x => x.stop());
           video = null;
-          lienzo.sucio = true;
+          marcarVistas();
         });
       }
-      const marcar = () => { if (video !== v) return; lienzo.sucio = true; v.requestVideoFrameCallback(marcar); };
+      const marcar = () => { if (video !== v) return; marcarVistas(); v.requestVideoFrameCallback(marcar); };
       if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(marcar);
-      else { const bucle = () => { if (video !== v) return; lienzo.sucio = true; requestAnimationFrame(bucle); }; bucle(); }
+      else { const bucle = () => { if (video !== v) return; marcarVistas(); requestAnimationFrame(bucle); }; bucle(); }
     } catch { video = null; /* sin permiso o en uso: quedan las miniaturas */ }
   }
   function cerrarLocal() {
@@ -1275,7 +1292,7 @@ export function panelCamara(ctx) {
     else ponerChip(expoEstado, pedida === 'fija' ? 'alerta' : 'apagado', pedida === 'fija' ? 'TODAVÍA AUTO' : 'AUTO', '');
     lienzo.sucio = true;
   });
-  return { el, activo: e => ['2', '3'].includes(e?.escena) };
+  return { el, activo: e => ['2', '3'].includes(e?.escena), fuente, alCuadro: fn => alCuadro.add(fn) };
 }
 
 // ═════════════════════════════════════════════════════════════════════════════════════════════════

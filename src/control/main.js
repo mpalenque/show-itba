@@ -7,14 +7,16 @@
 //
 // Anda igual en la Mac (mouse y teclado) y en un iPad (táctil): los paneles se reparten en 3, 2 o 1
 // columnas según el ancho, en el orden del show (LÍNEA → ENTRADA → SALTOS → LLAMADA → FINAL).
+// Con SIMPLE (cabecera, o tecla V) queda sólo lo de operar en vivo: escenas, cámara y llamada.
 //
 // MIDI: el controlador está enchufado a la Mac de la SALIDA (ella lo escucha). La botonera recibe cada
 // mensaje como evento 'midi' (no van al registro: son decenas por segundo) y los usa para el monitor y
 // para APRENDER (el próximo mensaje queda asignado al fader de la línea o a un botón de escena).
 import { ESCENAS, RE_MIDI, clonar, cambioDeRuta, leerRuta, mezclar, normalizar } from '../comun/config.js';
 import { Enlace } from '../comun/Enlace.js';
-import { h, ahora, apretar } from './ui.js';
+import { h, ahora, apretar, leerLocal, escribirLocal } from './ui.js';
 import { CapturaLlamada } from './captura.js';
+import { vistaSimple } from './simple.js';
 import {
   cabecera, panelLinea, panelEntrada, panelSaltos, panelLlamada, panelFinal, panelDibujo, panelCamara, panelElementos, panelAudio, panelSistema,
   textoAsignacion,
@@ -53,6 +55,14 @@ const S = {
   registro: [],
   enviados: 0,
 };
+
+// ── Vista: 'completa' (todos los paneles) o 'simple' (escenas, cámara y llamada; ver simple.js) ──
+// Queda recordada en este navegador; ?vista=simple (o completa) en la dirección la elige y la guarda.
+const VISTAS = ['simple', 'completa'];
+const vistaPedida = new URLSearchParams(location.search).get('vista');
+let vista = VISTAS.includes(vistaPedida) ? vistaPedida : VISTAS.includes(leerLocal('vista')) ? leerLocal('vista') : 'completa';
+if (vistaPedida === vista) escribirLocal('vista', vista);
+document.body.dataset.vista = vista;
 
 // ── Eventos internos ─────────────────────────────────────────────────────────────────────────────
 const oyentes = new Map();
@@ -374,6 +384,8 @@ const ctx = {
   },
   pedirArchivos: () => { if (enviar({ t: 'archivos' })) avisar('Lista de archivos actualizada.', 'info'); },
   lienzo: l => { lienzos.push(l); return l; },
+  vista: () => vista,
+  ponerVista: v => ponerVista(v),
   pad: (tipo, p) => { (pads[tipo] ??= []).push(p); return p; },
   fijar: modo => {
     S.fijando = modo;
@@ -437,17 +449,32 @@ function actualizarPaneles() {
   }
 }
 
+const simple = vistaSimple(ctx, { camara: P.camara });
+
+function ponerVista(v) {
+  if (!VISTAS.includes(v)) return;
+  if (v !== vista) {
+    vista = v;
+    escribirLocal('vista', v);
+    document.body.dataset.vista = v;
+    scrollTo(0, 0);
+  }
+  emitir('vista', v);
+  sucio();
+}
+
 const app = document.getElementById('app');
-app.replaceChildren(cab.el, columnas, toasts);
+app.replaceChildren(cab.el, simple.el, columnas, toasts);
 distribuir();
 addEventListener('resize', distribuir);
 aplicarConfig();
+emitir('vista', vista);
 
 // ── Teclado ──────────────────────────────────────────────────────────────────────────────────────
 // Ignorado mientras se escribe en un campo y con modificadores (Cmd+R tiene que recargar, no sonar).
 // Un <input type=color> no es escribir: ahí las teclas de escena siguen andando.
 const ESCENA_TECLA = new Map(ESCENAS.map(e => [e.tecla, e.id]));
-const TECLAS_ACCION = new Set(['b', 'n', 'm', 'r', 'a', 'c', ' ']);
+const TECLAS_ACCION = new Set(['b', 'n', 'm', 'r', 'a', 'c', 'v', ' ']);
 const NO_ES_ESCRIBIR = new Set(['color', 'range', 'checkbox', 'radio', 'button', 'file']);
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -480,6 +507,7 @@ addEventListener('keydown', e => {
     case 'a': e.preventDefault(); apretar(document.querySelector('#panel-llamada .atender')); accion('atender'); break;
     case 'c': e.preventDefault(); apretar(document.querySelector('#panel-llamada .colgar')); accion('colgar'); break;
     case ' ': e.preventDefault(); apretar(document.querySelector('#panel-entrada .paso')); accion('paso'); break;
+    case 'v': e.preventDefault(); ponerVista(vista === 'simple' ? 'completa' : 'simple'); break;
     default: break;
   }
 });
@@ -541,4 +569,4 @@ if (captura.disponible) captura.cargarModulo();
 enlace.conectar();
 
 // Para la consola y las pruebas.
-window.botonera = { S, ctx, enlace, captura, paneles: P, get columnas() { return nColumnas; } };
+window.botonera = { S, ctx, enlace, captura, paneles: P, get columnas() { return nColumnas; }, get vista() { return vista; } };
