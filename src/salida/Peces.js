@@ -105,7 +105,23 @@ export class Peces {
   // Botonera: un bicho de prueba (especie o al azar), soltar lo que se está dibujando, disolver todos.
   lanzar(especie) { try { this.demo.lanzar(typeof especie === 'string' && especie ? especie : undefined); } catch (e) { console.warn('[peces] demo', e); } }
   soltar() { try { this.mundo.soltarTodos(); } catch (e) { console.warn('[peces] soltar', e); } }
-  limpiar() { try { this.mundo.limpiar(); } catch (e) { console.warn('[peces] limpiar', e); } }
+  // LIMPIAR EL MAR: todos los bichos se van (en la 6 con su fundido; fuera de la 6, donde el mar está
+  // quieto, ya) y lo que esté a medio dibujar se borra acá y en cada iPad.
+  limpiar() {
+    try {
+      const m = this.mundo;
+      for (const [de, d] of m.dibujos) {
+        const ids = d.trazos.map(x => x.id);
+        if (ids.length) this._aIpad({ t: 'aviso', de, texto: 'Se limpió el mar', color: '#9be7ff', borrar: ids });
+      }
+      m.dibujos.clear();
+      m.soltadosSolos?.clear();
+      m.limpiar();
+      if (!this.visible) m.organismos = [];
+      this._ultimoN = -1;
+      if (this._aIpad({ t: 'estado', organismos: m.cantidad })) this._ultimoN = m.cantidad;
+    } catch (e) { console.warn('[peces] limpiar', e); }
+  }
 
   // Cada cuadro de la salida. Fuera de la escena 6 (ya apagado) no hace nada.
   cuadro(dt) {

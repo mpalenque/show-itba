@@ -989,7 +989,7 @@ try {
   falsa.est.llamada.conectada = false;
   await sleep(300);
   ok('vista simple: sin video → SIN VIDEO, y nada para preparar la captura (eso va en la completa)', (await p.ev(`document.querySelector('.simple-llamada .chip').textContent`)) === 'SIN VIDEO' &&
-    await p.ev(`document.querySelectorAll('.simple button').length === 0 && !document.querySelector('.simple').textContent.includes('CAPTURAR')`));
+    await p.ev(`document.querySelectorAll('.simple-llamada button').length === 0 && !document.querySelector('.simple').textContent.includes('CAPTURAR')`));
   falsa.est.llamada.conectada = true;
   marcar();
   await H.click(`document.querySelector('.escena[data-id="4"]')`);
@@ -1019,11 +1019,19 @@ try {
     void r;
   }
   ok('vista simple: dibujar abajo le manda el trazo a la salida', !!(await esperarMsj(x => x.t === 'ipad' && x.m?.t === 'trazo' && x.m.pts?.length > 0, 3000)));
+  // LIMPIAR EL MAR, abajo del dibujo: dos toques.
+  marcar();
+  await H.click(`document.querySelector('.simple-dibujo-pie .limpiar-mar')`);
+  ok('vista simple: LIMPIAR EL MAR abajo del dibujo pide confirmación (un toque no borra)', nuevos(x => x.t === 'accion' && x.a === 'peces').length === 0 &&
+    /SEGURO/.test(await p.ev(`document.querySelector('.simple-dibujo-pie .limpiar-mar').textContent`)));
+  await H.click(`document.querySelector('.simple-dibujo-pie .limpiar-mar')`);
+  ok('vista simple: … y con el segundo toque limpia el mar', (await esperarMsj(x => x.t === 'accion' && x.a === 'peces'))?.op === 'limpiar');
   await p.ev('scrollTo(0, 0)');
   falsa.est.escena = '6';
   await sleep(700);
-  ok('vista simple: en la escena 6 se esconden fader, cámara y llamada y el dibujo toma la pantalla (sin scroll)', await p.ev(`!${visible('.simple-vistas')} &&
-    document.querySelector('.marco-dibujo').getBoundingClientRect().height > 600 && document.documentElement.scrollHeight <= innerHeight + 1`),
+  ok('vista simple: en la escena 6 se esconden fader, cámara y llamada y el dibujo toma la pantalla, con LIMPIAR EL MAR a la vista (sin scroll)', await p.ev(`!${visible('.simple-vistas')} &&
+    document.querySelector('.marco-dibujo').getBoundingClientRect().height > 600 && document.documentElement.scrollHeight <= innerHeight + 1 &&
+    document.querySelector('.simple-dibujo-pie .limpiar-mar').getBoundingClientRect().bottom <= innerHeight`),
     `${await p.ev(`Math.round(document.querySelector('.marco-dibujo').getBoundingClientRect().height)`)} px`);
   await H.captura('19b-mac-simple-escena6.png');
   falsa.est.escena = '4';
@@ -1160,8 +1168,9 @@ try {
   await HI.captura('26-ipad-simple-completa.png', { completa: true });
   falsa.est.escena = '6';
   await sleep(700);
-  ok('iPad: en la escena 6 el dibujo ocupa la pantalla (sin fader, cámara ni llamada; sin scroll)', await pi.ev(`!document.querySelector('.simple-vistas').getBoundingClientRect().height &&
-    document.querySelector('.marco-dibujo').getBoundingClientRect().height > 450 && document.documentElement.scrollHeight <= innerHeight + 1`),
+  ok('iPad: en la escena 6 el dibujo ocupa la pantalla (sin fader, cámara ni llamada; LIMPIAR EL MAR a la vista; sin scroll)', await pi.ev(`!document.querySelector('.simple-vistas').getBoundingClientRect().height &&
+    document.querySelector('.marco-dibujo').getBoundingClientRect().height > 420 && document.documentElement.scrollHeight <= innerHeight + 1 &&
+    document.querySelector('.simple-dibujo-pie .limpiar-mar').getBoundingClientRect().bottom <= innerHeight`),
     `${await pi.ev(`Math.round(document.querySelector('.marco-dibujo').getBoundingClientRect().height)`)} px · página ${await pi.ev('document.documentElement.scrollHeight')}`);
   await HI.captura('27-ipad-simple-escena6.png');
   falsa.est.escena = '3';

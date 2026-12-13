@@ -577,8 +577,11 @@ body[data-vista="simple"] .esc-estado[data-normal="1"]::before { margin-right: 0
 /* Lo que queda de pantalla debajo de las escenas y las vistas (y como mínimo 340 px: ahí se scrollea). */
 .marco-dibujo {
   display: block; width: 100%; max-width: 1500px; margin: 0 auto; border: 1px solid var(--borde-2); border-radius: 12px; background: #05070a;
-  height: max(340px, calc(100dvh - var(--cab, 190px) - var(--vistas, 300px) - 64px));
+  height: max(340px, calc(100dvh - var(--cab, 190px) - var(--vistas, 300px) - 124px));
 }
+.simple-dibujo-pie { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 10px; min-height: 48px; flex-wrap: wrap; }
+.simple-dibujo-pie .limpiar-mar { min-width: 230px; }
+.nota-pie { font-size: 11px; color: var(--apagado); }
 /* Escena 6: el dibujo es lo único que importa. Se esconden el fader, la cámara y la llamada, las
    escenas se achican y el dibujo toma el resto de la pantalla. */
 body[data-vista="simple"][data-escena="6"] .simple-vistas { display: none; }
@@ -587,7 +590,7 @@ body[data-vista="simple"][data-escena="6"] .escena.pendiente { padding-top: 7px;
 body[data-vista="simple"][data-escena="6"] .esc-num { font-size: 28px; }
 body[data-vista="simple"][data-escena="6"] .esc-nombre { font-size: 13px; margin-top: 2px; }
 body[data-vista="simple"][data-escena="6"] .simple-dibujo { padding-top: 10px; }
-body[data-vista="simple"][data-escena="6"] .marco-dibujo { height: max(340px, calc(100dvh - var(--cab, 150px) - 52px)); }
+body[data-vista="simple"][data-escena="6"] .marco-dibujo { height: max(340px, calc(100dvh - var(--cab, 150px) - 112px)); }
 .simple-linea .fader-altura { width: 96px; }
 .simple-linea .fader-v { height: clamp(140px, 27vh, 250px); }
 .simple-linea .fv-pie { display: none; }

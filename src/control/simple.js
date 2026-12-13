@@ -10,7 +10,7 @@
 // R A C, ESPACIO), la captura de la llamada, el MIDI y los avisos grandes. Sólo no se ve.
 // Se cambia con SIMPLE / COMPLETA en la cabecera (o la tecla V) y queda recordada en este navegador;
 // control.html?vista=simple la abre directo.
-import { h, poner, clase, num, Lienzo, FaderAltura } from './ui.js';
+import { h, poner, clase, num, Lienzo, FaderAltura, botonConfirmar } from './ui.js';
 import { dibujarCamara, dibujarLlamada } from './dibujos.js';
 import { ccMueveLinea, textoTono } from './paneles.js';
 import { SIN_SERVIDOR } from '../comun/modo.js';
@@ -63,6 +63,11 @@ export function vistaSimple(ctx, { camara, cabecera = null }) {
   // (Sin nada de preparar la llamada: la captura y la fuente se arreglan en la vista completa de la Mac.)
 
   // ── El dibujo (escena 6) ─────────────────────────────────────────────────────────────────────────
+  // Abajo de todo, LIMPIAR EL MAR (dos toques): todos los bichos y lo que esté a medio dibujar.
+  const bLimpiar = botonConfirmar('LIMPIAR EL MAR', () => ctx.accion('peces', { op: 'limpiar' }), { clase: 'peligro limpiar-mar', armado: '¿SEGURO? TOCÁ OTRA VEZ' });
+  const chipBichos = h('span', { class: 'chip apagado' });
+  const pie = h('div', { class: 'simple-dibujo-pie' }, chipBichos, bLimpiar,
+    h('span', { class: 'nota-pie' }, 'borra todos los bichos y lo que esté a medio dibujar'));
   const dibujo = SIN_SERVIDOR ? null : h('div', { class: 'simple-dibujo' },
     h('div', { class: 'simple-dibujo-cab' }, h('b', {}, 'DIBUJO'), h('span', {}, 'lo que se dibuja acá aparece en la escena 6')));
   let marco = null;
@@ -70,7 +75,7 @@ export function vistaSimple(ctx, { camara, cabecera = null }) {
     if (!dibujo) return;
     if (si && !marco) {
       marco = h('iframe', { class: 'marco-dibujo', src: 'ipad.html?embebido', title: 'Dibujar (escena 6)' });
-      dibujo.append(marco);
+      dibujo.append(marco, pie);
     } else if (!si && marco) { marco.remove(); marco = null; }
   }
 
@@ -103,6 +108,8 @@ export function vistaSimple(ctx, { camara, cabecera = null }) {
     if (hz_ && Number.isFinite(hz_.altura)) fader.setValor(hz_.altura);
     fader.setManual(hz_?.modo === 'manual');
     poner(tono, textoTono(e, S.config));
+    const nb = num(e?.peces?.organismos);
+    ponerChip(chipBichos, nb > 0 ? 'ok' : 'apagado', e?.peces ? `${nb} BICHO${nb === 1 ? '' : 'S'}` : '—');
 
     const c = e?.camara;
     if (!c) ponerChip(chipCam, 'apagado', '—');

@@ -58,8 +58,9 @@ la botonera de la Mac, panel SISTEMA.
 Tiene sólo las 7 escenas grandes, el **fader de la línea** (la intro: mueve la línea y el tono, igual
 que el fader MIDI), la cámara en chico y la llamada; y **abajo, la herramienta de dibujar** de la
 escena 6 (la misma del iPad del dibujo). En la escena 6 el fader, la cámara y la llamada se esconden y
-el dibujo ocupa toda la pantalla del iPad. Nada para preparar la llamada: eso se hace en la completa
-de la Mac. En el iPad conviene agregarla a la pantalla de inicio y poner Bloqueo automático en Nunca. Cada aparato recuerda su vista: en la Mac sigue la completa.
+el dibujo ocupa toda la pantalla del iPad. Abajo de todo, **LIMPIAR EL MAR** (dos toques): borra todos
+los bichos y lo que esté a medio dibujar, para dejar el mar vacío (por ejemplo al final). Nada para
+preparar la llamada: eso se hace en la completa de la Mac. En el iPad conviene agregarla a la pantalla de inicio y poner Bloqueo automático en Nunca. Cada aparato recuerda su vista: en la Mac sigue la completa.
 SIMPLE / COMPLETA (arriba a la derecha, o la tecla **V**) cambia de una a la otra cuando haga falta.
 
 Con eso un solo iPad alcanza para la botonera y el dibujo. Si se quiere un iPad aparte sólo para
@@ -157,7 +158,9 @@ con el mismo servidor, la misma botonera y la misma Mac. La muestra sigue igual 
 
 En la botonera, panel **DIBUJO · PECES**: la dirección del iPad, cuántos iPads hay conectados,
 cuántos bichos hay, **bichos de prueba** (PEZ, CARDUMEN, MEDUSA, DEPREDADOR, AL AZAR: sirven sin
-iPad), **SOLTAR** (suelta lo que se esté dibujando), **LIMPIAR** (dos toques: disuelve todos) y
+iPad), **SOLTAR** (suelta lo que se esté dibujando), **LIMPIAR** (dos toques: todos los bichos se van y
+lo que esté a medio dibujar se borra, también en el iPad; fuera de la escena 6 el mar queda vacío al
+instante; el mismo botón está abajo de la botonera simple como LIMPIAR EL MAR) y
 **Resplandor**: el brillo difuso de los bichos de luz, como en la muestra. Lo dejé como en la
 muestra (100 %); si lo querés sin brillo, como el resto del show, bajalo a 0.
 

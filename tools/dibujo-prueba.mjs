@@ -162,6 +162,28 @@ try {
   const limpio = JSON.parse(await sal.ev('JSON.stringify(itba.peces.estado)'));
   ok(limpio.organismos === 0, 'LIMPIAR disuelve todos los bichos', limpio);
 
+  // ── LIMPIAR fuera de la 6, con un dibujo a medias: el mar queda vacío YA y el iPad borra lo suyo ──
+  bot.enviar({ t: 'accion', a: 'peces', op: 'demo', especie: 'medusa' });
+  await sleep(6000);
+  ipad.send(JSON.stringify({ t: 'trazo', id: 'medio1', pts: [0.3, 0.3, 0.5, 0.35, 0.32, 0.5, 0.4, 0.36, 0.5], fin: false }));
+  await sleep(400);
+  bot.enviar({ t: 'escena', id: '0' });
+  await sleep(1300);
+  const antesL = JSON.parse(await sal.ev('JSON.stringify(itba.peces.estado)'));
+  const marcaIpad = delIpad.length;
+  bot.enviar({ t: 'accion', a: 'peces', op: 'limpiar' });
+  await sleep(500);
+  const despuesL = JSON.parse(await sal.ev('JSON.stringify({ ...itba.peces.estado, total: itba.peces.mundo.organismos.length })'));
+  ok(antesL.organismos >= 1 && antesL.dibujando === 1 && despuesL.total === 0 && despuesL.dibujando === 0,
+    'LIMPIAR fuera de la 6: el mar queda vacío al instante (bichos y dibujo a medias)', { antes: antesL, despues: despuesL });
+  const avisoL = delIpad.slice(marcaIpad).find(m => m.t === 'aviso' && Array.isArray(m.borrar));
+  ok(avisoL?.borrar?.includes('medio1'), 'el iPad recibe la orden de borrar su dibujo a medias', avisoL);
+  ok(delIpad.slice(marcaIpad).some(m => m.t === 'estado' && m.organismos === 0), 'los iPads se enteran de que quedan 0 bichos');
+  bot.enviar({ t: 'escena', id: '6' });
+  await sleep(1300);
+  const vuelveL = JSON.parse(await sal.ev('JSON.stringify(itba.peces.estado)'));
+  ok(vuelveL.organismos === 0, 'al volver a la 6 el mar sigue vacío', vuelveL);
+
   // ── La página real del iPad conectó ──
   const textoIpad = await pagIpad.ev('document.body.innerText.slice(0, 400)');
   await pagIpad.captura(`${OUT}/5-ipad.png`);
