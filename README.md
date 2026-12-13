@@ -43,9 +43,10 @@ La Mac va conectada a la pantalla por HDMI (la salida) y en su propia pantalla q
 **COMPLETA**: ahí se prepara todo (capturar la llamada, la cámara, la calibración, el MIDI). Para
 operar el show desde un **iPad** en el mismo WiFi, la botonera **SIMPLE**:
 
-**`http://<ip-de-la-mac>:5190/simple.html`** (hoy: `http://192.168.1.27:5190/simple.html`)
+**`http://<ip-de-la-mac>:5190/simple.html`**
 
-La dirección exacta la imprime la ventana del servidor y está en la botonera, panel SISTEMA. Tiene
+La IP cambia con la red: la dirección exacta la imprime la ventana del servidor al arrancar y está en
+la botonera de la Mac, panel SISTEMA. Tiene
 sólo las 7 escenas grandes, el **fader de la línea** (la intro: mueve la línea y el tono, igual que el
 fader MIDI), la cámara en chico y la llamada. En el iPad conviene agregarla a la pantalla de inicio y
 poner Bloqueo automático en Nunca. Cada aparato recuerda su vista: en la Mac sigue la completa.
@@ -133,8 +134,8 @@ con el mismo servidor, la misma botonera y la misma Mac. La muestra sigue igual 
 
 1. **El iPad** (en el mismo WiFi que la Mac, con ABRIR ITBA.command abierto): Safari →
    **`http://<ip-de-la-mac>:5190/ipad.html`**. La dirección exacta está en la botonera, panel
-   **DIBUJO · PECES**, y la imprime la ventana del servidor al arrancar (hoy:
-   `http://192.168.1.27:5190/ipad.html`). Conviene agregarla a la pantalla de inicio (Compartir ›
+   **DIBUJO · PECES**, y la imprime la ventana del servidor al arrancar (la IP cambia con la
+   red). Conviene agregarla a la pantalla de inicio (Compartir ›
    Agregar a pantalla de inicio: abre sin barras) y poner Bloqueo automático en Nunca.
 2. **Apretá 6**: el show queda en negro y en silencio, y aparece el mar.
 3. **Se dibuja** con el dedo o el Pencil. El trazo aparece en vivo en la pantalla; al **Soltar**
