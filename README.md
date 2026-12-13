@@ -61,7 +61,7 @@ npm run show    # salida:   http://localhost:5190/
 ## La escaleta: qué apretar en cada momento
 
 Las escenas se disparan con la **barra de escenas** de arriba de la botonera, con las teclas
-**0–5** (en la botonera o en la salida) o con los botones del controlador MIDI si los asignaste. En
+**0–6** (en la botonera o en la salida) o con los botones del controlador MIDI si los asignaste. En
 cada botón de la barra se ve si la salida lo confirmó (EN PANTALLA, SONANDO en la 4, QUIEBRE n % y
 APAGADO en la 5).
 
@@ -83,6 +83,7 @@ APAGADO en la 5).
 | 13–15 | — | siguen saltando y el tercero suma las maracas; aceleran hasta el caos | flashes, la llamada | bombo, snare, maracas |
 | 16 | **5** (Final) | — | la imagen **se empieza a quebrar** (vidrio, cortes, bloques, parpadeos) cada vez más, durante 10 s, hasta el **apagón total** | entra una **interferencia** que crece hasta el corte total |
 | Fin | (después) **0** | — | negro | silencio. Todo vuelve a la normalidad, en negro |
+| Extra | **6** (Dibujo) | una chica **dibuja en el iPad** | el **mar**: lo que dibuja aparece en vivo y, al soltarlo, se vuelve un **bicho que nada** (pez, cardumen, medusa, depredador…) | silencio |
 
 Detalles que conviene saber:
 
@@ -108,6 +109,32 @@ Detalles que conviene saber:
 - Opción: en ENTRADA › "La línea se va" → **CUANDO ENTRA ALGUIEN**: al apretar 2 la línea y el pad
   quedan hasta que entra el primer performer (por defecto se van al apretar 2).
 
+## Escena 6 · Dibujo (los peces del iPad)
+
+Es la herramienta de dibujo de la muestra (`showmisiones/muestra`), copiada adentro del show: anda
+con el mismo servidor, la misma botonera y la misma Mac. La muestra sigue igual y aparte.
+
+1. **El iPad** (en el mismo WiFi que la Mac, con ABRIR ITBA.command abierto): Safari →
+   **`http://<ip-de-la-mac>:5190/ipad.html`**. La dirección exacta está en la botonera, panel
+   **DIBUJO · PECES**, y la imprime la ventana del servidor al arrancar (hoy:
+   `http://192.168.1.27:5190/ipad.html`). Conviene agregarla a la pantalla de inicio (Compartir ›
+   Agregar a pantalla de inicio: abre sin barras) y poner Bloqueo automático en Nunca.
+2. **Apretá 6**: el show queda en negro y en silencio, y aparece el mar.
+3. **Se dibuja** con el dedo o el Pencil. El trazo aparece en vivo en la pantalla; al **Soltar**
+   (botón, o solo a los 2,5 s de dejar de dibujar) el dibujo se vuelve un bicho que nada. Según la
+   forma es pez (en cardumen), medusa, depredador (con dientes o puntas: come a los otros),
+   gusano, caracol, ameba o plancton. El iPad avisa qué nació ("Nació: Pez").
+4. Se puede dibujar antes de apretar 6: lo dibujado queda guardado y aparece al entrar. Al salir de
+   la 6 los bichos se quedan quietos guardados; vuelven a nadar si se vuelve a la 6.
+
+En la botonera, panel **DIBUJO · PECES**: la dirección del iPad, cuántos iPads hay conectados,
+cuántos bichos hay, **bichos de prueba** (PEZ, CARDUMEN, MEDUSA, DEPREDADOR, AL AZAR: sirven sin
+iPad), **SOLTAR** (suelta lo que se esté dibujando), **LIMPIAR** (dos toques: disuelve todos) y
+**Resplandor**: el brillo difuso de los bichos de luz, como en la muestra. Lo dejé como en la
+muestra (100 %); si lo querés sin brillo, como el resto del show, bajalo a 0.
+
+En GitHub Pages (sin servidor) el iPad no se puede conectar: ahí sólo andan los bichos de prueba.
+
 ## Si algo falla (respaldos)
 
 | Qué falla | Qué hacés |
@@ -120,7 +147,7 @@ Detalles que conviene saber:
 | Los saltos no se detectan | Pads **BOMBO** (**B**) y **SNARE** (**N**) en SALTOS: suenan y hacen el flash igual que los detectados. |
 | Las maracas no suenan con la mano | Pad **MARACAS** (**M**) en LLAMADA. O cambiá "Maracas con" a **MOVIMIENTO** (suena con cualquier movimiento del video). |
 | La llamada no se abre sola | **ATENDER** (**A**). Si dice "esperando video", la captura se cortó: volvé a capturar (panel LLAMADA). |
-| La botonera se cuelga | En la ventana de la salida andan las mismas teclas: **0–5**, **B/N/M**, **R/A/C**, **ESPACIO**. |
+| La botonera se cuelga | En la ventana de la salida andan las mismas teclas: **0–6**, **B/N/M**, **R/A/C**, **ESPACIO**. |
 | La salida se traba | SISTEMA › **RECARGAR SALIDA** (dos toques): retoma la escena en la que estaba. |
 
 Las acciones de la entrada (PASO AUTO, MEZCLAR, SEGUIR, REINICIAR, deslizadores A/B) sólo andan en la
@@ -151,7 +178,7 @@ Si la línea está en **AUTO** y movés el fader MIDI, pasa a manual sola; para 
 tocá **AUTO** otra vez.
 
 **Botones de escena**: panel **AUDIO** › "Botones de escena del controlador MIDI": una fila por escena
-(0–5). **APRENDER** en la fila y tocá el botón del controlador (sirve una nota o un botón que mande
+(0–6). **APRENDER** en la fila y tocá el botón del controlador (sirve una nota o un botón que mande
 CC). **OLVIDAR** lo suelta. Cada control hace una sola cosa: si asignás un botón que ya estaba en otra
 escena (o era el fader), se suelta de ahí y la botonera avisa. **Esc** cancela un APRENDER. El
 **monitor** muestra el último mensaje que llegó y qué hace.
@@ -357,7 +384,7 @@ En la botonera y en la salida:
 
 | Tecla | Qué hace |
 |---|---|
-| **0–5** | Escenas (0 Negro, 1 Línea, 2 Entrada, 3 Saltos, 4 Llamada, 5 Final) |
+| **0–6** | Escenas (0 Negro, 1 Línea, 2 Entrada, 3 Saltos, 4 Llamada, 5 Final, 6 Dibujo) |
 | **ESPACIO** | PASO AUTO (escena 2) |
 | **B / N / M** | Bombo / snare / maracas |
 | **R / A / C** | Ring (prende/apaga) / atender / colgar |
@@ -412,7 +439,7 @@ botonera (control.html) ── WebSocket ──→ sala (server/sala.mjs) ──
                          ── WebRTC local (llamada capturada) ──────→ salida
 controlador MIDI ─→ MidiEntrada (en la salida) ─→ Show (fader de la línea, botones de escena)
 
-salida: Show (escenas 0–5) → Render (WebGL2: línea, territorios, mezcla, flash, llamada, quiebre)
+salida: Show (escenas 0–6) → Render (WebGL2: línea, territorios, mezcla, flash, llamada, quiebre)
         cámara → Escenario (YOLO11-pose + tracker + zona ignorada + saltos) → Territorios / saltos
         llamada → Llamada (rtc | dispositivo | archivo) → Manos (MediaPipe Hands) → maracas
         → AudioMotor (Web Audio: pad, ambientes, golpes, ring, interferencia, apagón)

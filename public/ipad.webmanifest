@@ -1,0 +1,9 @@
+{
+  "name": "Dibujar · ITBA",
+  "short_name": "Dibujar",
+  "start_url": "./ipad.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#000000"
+}

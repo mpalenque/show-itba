@@ -335,14 +335,14 @@ try {
   console.log('\n── Mac 1600×1000 ──');
   ok('3 columnas a 1600', (await p.ev('botonera.columnas')) === 3);
   ok('llegó la config de la sala (v3)', await p.ev('botonera.S.configLlego && botonera.S.config.version === 3'));
-  ok('orden de los paneles: LÍNEA, SALTOS, ELEMENTOS | ENTRADA, CÁMARA | LLAMADA, FINAL, AUDIO, SISTEMA',
+  ok('orden de los paneles: LÍNEA, SALTOS, ELEMENTOS | ENTRADA, CÁMARA | LLAMADA, FINAL, DIBUJO, AUDIO, SISTEMA',
     JSON.stringify(await p.ev(`[...document.querySelectorAll('.columna')].map(c => [...c.children].map(x => x.id.replace('panel-', '')))`)) ===
-    JSON.stringify([['linea', 'saltos', 'elementos'], ['entrada', 'camara'], ['llamada', 'final', 'audio', 'sistema']]));
+    JSON.stringify([['linea', 'saltos', 'elementos'], ['entrada', 'camara'], ['llamada', 'final', 'dibujo', 'audio', 'sistema']]));
   ok('los paneles de las escenas 1, 2 y 4 se ven sin scrollear (arriba de cada columna)', await p.ev(`['#panel-linea .fader-v', '#panel-entrada .acciones', '#panel-llamada .tres'].every(s => document.querySelector(s).getBoundingClientRect().bottom <= innerHeight)`));
   ok('dispositivos en los selects', await p.ev(`[...document.querySelectorAll('#panel-camara select option')].some(o => o.textContent.includes('Elgato'))`));
   ok('entradas MIDI de la salida en el select de entrada', await p.ev(`[...document.querySelectorAll('#panel-linea select option')].some(o => o.textContent === 'nanoKONTROL2')`));
-  ok('6 escenas 0–5 con sus nombres', JSON.stringify(await p.ev(`[...document.querySelectorAll('.escena')].map(b => b.dataset.id + ':' + b.querySelector('.esc-nombre').textContent)`)) ===
-    JSON.stringify(['0:NEGRO', '1:LÍNEA', '2:ENTRADA', '3:SALTOS', '4:LLAMADA', '5:FINAL']));
+  ok('7 escenas 0–6 con sus nombres', JSON.stringify(await p.ev(`[...document.querySelectorAll('.escena')].map(b => b.dataset.id + ':' + b.querySelector('.esc-nombre').textContent)`)) ===
+    JSON.stringify(['0:NEGRO', '1:LÍNEA', '2:ENTRADA', '3:SALTOS', '4:LLAMADA', '5:FINAL', '6:DIBUJO']));
   ok('tono en Hz y nota (82.4 Hz · Mi 2)', (await p.ev(`document.querySelector('#panel-linea .tono-valor').textContent`)) === '82.4 Hz · Mi 2',
     await p.ev(`document.querySelector('#panel-linea .tono-valor').textContent`));
   ok('permiso MIDI: PERMISO OK · 1 ENTRADA', (await p.ev(`document.querySelector('#panel-linea .permiso-midi').textContent`)) === 'PERMISO OK · 1 ENTRADA');
@@ -996,9 +996,9 @@ try {
   await pi.esperar('window.botonera && botonera.S.salida.viva && botonera.ctx.estadoFresco() && botonera.S.mini.img', 15000);
   await sleep(700);
   ok('2 columnas a 1024', (await pi.ev('botonera.columnas')) === 2);
-  ok('iPad: orden LÍNEA, SALTOS, FINAL, ELEMENTOS | ENTRADA, CÁMARA, LLAMADA, AUDIO, SISTEMA',
+  ok('iPad: orden LÍNEA, SALTOS, FINAL, DIBUJO, ELEMENTOS | ENTRADA, CÁMARA, LLAMADA, AUDIO, SISTEMA',
     JSON.stringify(await pi.ev(`[...document.querySelectorAll('.columna')].map(c => [...c.children].map(x => x.id.replace('panel-', '')))`)) ===
-    JSON.stringify([['linea', 'saltos', 'final', 'elementos'], ['entrada', 'camara', 'llamada', 'audio', 'sistema']]));
+    JSON.stringify([['linea', 'saltos', 'final', 'dibujo', 'elementos'], ['entrada', 'camara', 'llamada', 'audio', 'sistema']]));
   ok('iPad: las pastillas no se pisan (cada una entra entera)', await pi.ev(`[...document.querySelectorAll('.pastilla')].every(x => x.scrollWidth <= x.clientWidth + 1)`));
   ok('puntero grueso (media pointer: coarse)', await pi.ev(`matchMedia('(pointer: coarse)').matches`));
   ok('sin getDisplayMedia: botón de captura oculto y explicación visible',
@@ -1062,11 +1062,11 @@ try {
   ok('1 columna a 400', (await pt.ev('botonera.columnas')) === 1);
   ok('teléfono: orden del show (LÍNEA, ENTRADA, SALTOS, LLAMADA, FINAL, CÁMARA, …)',
     JSON.stringify(await pt.ev(`[...document.querySelectorAll('.columna')].map(c => [...c.children].map(x => x.id.replace('panel-', '')))`)) ===
-    JSON.stringify([['linea', 'entrada', 'saltos', 'llamada', 'final', 'camara', 'elementos', 'audio', 'sistema']]));
+    JSON.stringify([['linea', 'entrada', 'saltos', 'llamada', 'final', 'dibujo', 'camara', 'elementos', 'audio', 'sistema']]));
   ok('teléfono: sin desborde horizontal', await pt.ev(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`),
     String(await pt.ev('document.documentElement.scrollWidth')));
   const cabAlto = await pt.ev(`document.querySelector('.cabecera').getBoundingClientRect().height`);
-  ok('teléfono: la cabecera fija ocupa menos del 40 % del alto y las 6 escenas se ven', cabAlto < 860 * 0.4 &&
+  ok('teléfono: la cabecera fija ocupa menos del 40 % del alto y las 7 escenas se ven', cabAlto < 860 * 0.4 &&
     await pt.ev(`[...document.querySelectorAll('.escena')].every(b => { const r = b.getBoundingClientRect(); return r.width > 90 && r.height >= 60 && r.bottom < innerHeight; })`), `${Math.round(cabAlto)} px`);
   ok('teléfono: botones de vivo grandes (escenas, PASO AUTO, pads ≥ 44 px)', await pt.ev(`['.escena', '#panel-entrada .paso', '#panel-saltos .pad-bombo', '#panel-llamada .ring'].every(s => document.querySelector(s).getBoundingClientRect().height >= 44)`));
   marca = sal.recibidos.length;

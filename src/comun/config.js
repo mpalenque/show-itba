@@ -17,6 +17,7 @@ export const ESCENAS = [
   { id: '3', nombre: 'Saltos', tecla: '3', detalle: 'Al caer de un salto: izquierda = bombo + flash · derecha = snare + flash de otro color' },
   { id: '4', nombre: 'Llamada', tecla: '4', detalle: 'Suena el teléfono y aparece la llamada en el medio; la mano de quien llama = maracas. Los saltos siguen' },
   { id: '5', nombre: 'Final', tecla: '5', detalle: 'La imagen se quiebra y entra una interferencia que crece hasta el apagón total' },
+  { id: '6', nombre: 'Dibujo', tecla: '6', detalle: 'Peces del mar: lo que dibujan en el iPad aparece en la pantalla y nada' },
 ];
 export const IDS_ESCENA = ESCENAS.map(e => e.id);
 
@@ -89,7 +90,7 @@ export const CONFIG_DEFECTO = {
   },
   escenas: {
     // Nivel del pad grave al entrar a cada escena (0..1, multiplicado por audio.grave).
-    grave: { '0': 0, '1': 1, '2': 0, '3': 0, '4': 0, '5': 0 },
+    grave: { '0': 0, '1': 1, '2': 0, '3': 0, '4': 0, '5': 0, '6': 0 },
     ranura: { bombo: 2, snare: 3 },   // qué elemento asoma en la ranura de cada golpe (si saltos.ranura)
   },
   // Los 4 elementos. archivo: '' = el visual generado (placeholder); si no, un archivo de
@@ -150,7 +151,11 @@ export const CONFIG_DEFECTO = {
     entrada: '',             // '' = todas las entradas; si no, id o nombre de una
     fader: '',               // el fader de la línea ('' = cualquier fader/perilla, CC de cualquier canal)
     invertirFader: false,    // true = fader arriba → línea abajo
-    escenas: { '0': '', '1': '', '2': '', '3': '', '4': '', '5': '' },   // botón para cada escena
+    escenas: { '0': '', '1': '', '2': '', '3': '', '4': '', '5': '', '6': '' },   // botón para cada escena
+  },
+  // Escena 6: los peces que se dibujan en el iPad (la herramienta de la muestra).
+  peces: {
+    brillo: 1,               // resplandor de los bichos de luz (0 = sin resplandor, sólo las líneas; 1 = como la muestra)
   },
   render: {
     escala: 1.0,             // resolución interna respecto de la ventana (0.5..1)

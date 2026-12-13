@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dibujar">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="./ipad.webmanifest">
+<title>Dibujar · ITBA</title>
+<!--
+  EL iPAD QUE DIBUJA (escena 6 del show ITBA; copiada de muestra/public/ipad.html). Se abre en
+  http://<ip-de-la-mac>:5190/ipad.html (el servidor la imprime al arrancar y la botonera la muestra en
+  el panel DIBUJO). Se conecta a la sala del show con rol 'ipad'.
+
+  Está en public/ A PROPÓSITO, como la luz.html del show: Vite la sirve tal cual, sin su recarga en
+  caliente, así que tocar código de la salida no le recarga la página al iPad en mitad de la muestra.
+
+  El iPad guarda su dibujo y lo manda trazo a trazo; la salida lo muestra en vivo en el color del
+  dibujo. Al SOLTAR (botón, Enter, o solo a los 2,5 s de dejar de dibujar) la salida lo convierte
+  en organismo. Si se corta la red, el dibujo queda acá y se reenvía entero al reconectar.
+-->
+<style>
+  :root { --prog: 0; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; background: #05070a; color: #c9d4df; overflow: hidden;
+    position: fixed; inset: 0;
+    touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent; overscroll-behavior: none;
+    font: 16px/1.3 -apple-system, system-ui, sans-serif;
+  }
+  #estado {
+    position: fixed; left: calc(16px + env(safe-area-inset-left)); top: calc(12px + env(safe-area-inset-top));
+    display: flex; align-items: center; gap: 9px; font-size: 14px; color: #8a97a6;
+  }
+  #punto { width: 10px; height: 10px; border-radius: 50%; background: #ff453a; }
+  /* Botones de especie: la pantalla dibuja un bicho de prueba de esa especie. */
+  #especies {
+    position: fixed; right: calc(16px + env(safe-area-inset-right)); top: calc(7px + env(safe-area-inset-top));
+    display: flex; gap: 6px;
+  }
+  #especies button {
+    height: 32px; padding: 0 11px 0 9px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    display: flex; align-items: center; gap: 6px; background: #10151c; border-color: #222b36;
+  }
+  #especies button i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+  #punto.ok { background: #32d74b; } #punto.medio { background: #ff9f0a; }
+  #cuadro {
+    position: fixed; border-radius: 10px; overflow: hidden; background: #010205;
+    box-shadow: 0 0 0 1px rgba(160, 200, 255, .14), 0 0 60px rgba(40, 120, 200, .08) inset;
+  }
+  #cuadro canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #pista { position: absolute; inset: 0; display: grid; place-items: center; color: #2b3644;
+    font-size: 22px; letter-spacing: .04em; pointer-events: none; transition: opacity .4s; }
+  .se-va { animation: se-va 1.25s cubic-bezier(.3, .1, .3, 1) forwards; pointer-events: none; }
+  @keyframes se-va {
+    0%   { opacity: 1; filter: none; transform: none; }
+    25%  { opacity: 1; filter: sepia(1) hue-rotate(150deg) saturate(6) brightness(1.5); }
+    100% { opacity: 0; filter: sepia(1) hue-rotate(150deg) saturate(6) brightness(1.5) blur(2px);
+           transform: translateY(-7%) scale(1.04); }
+  }
+  #barra {
+    position: fixed; left: 0; right: 0; bottom: 0; height: calc(84px + env(safe-area-inset-bottom));
+    padding: 12px calc(16px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+    display: flex; align-items: center; gap: 12px;
+  }
+  button {
+    font: inherit; font-weight: 600; color: #e8eef5; background: #161b22; border: 1px solid #262e38;
+    border-radius: 14px; height: 60px; padding: 0 22px; touch-action: manipulation; cursor: pointer;
+  }
+  button:active { background: #222a35; }
+  #auto { font-weight: 500; color: #8a97a6; }
+  #auto.on { color: #9be7ff; border-color: #24485a; }
+  .espacio { flex: 1; }
+  #soltar {
+    position: relative; min-width: 230px; height: 64px; font-size: 20px; letter-spacing: .03em;
+    color: #001018; border: none;
+    background: conic-gradient(#7ff3ff calc(var(--prog) * 1turn), #2fd5ff 0);
+  }
+  #soltar:disabled { background: #10161d; color: #3c4855; }
+  #soltar small { font-weight: 500; opacity: .6; margin-left: 6px; }
+  #aviso {
+    position: fixed; left: 50%; top: calc(14px + env(safe-area-inset-top)); transform: translateX(-50%);
+    background: #3a1d1d; color: #ffd6d2; border: 1px solid #6b2e2e; border-radius: 10px;
+    padding: 10px 16px; font-size: 15px; opacity: 0; transition: opacity .25s; pointer-events: none;
+  }
+  #aviso.ver { opacity: 1; }
+  /* "Nació: depredador" — lo que la pantalla grande no dice con palabras. */
+  #nacio {
+    position: fixed; left: 50%; top: calc(54px + env(safe-area-inset-top)); transform: translate(-50%, -6px);
+    display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-radius: 999px;
+    background: rgba(10, 16, 24, .92); border: 1px solid #253241; color: #e8f4ff; font-size: 17px; font-weight: 600;
+    opacity: 0; transition: opacity .35s, transform .35s; pointer-events: none; z-index: 5;
+  }
+  #nacio.ver { opacity: 1; transform: translate(-50%, 0); }
+  #nacio i { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 12px currentColor; background: currentColor; }
+</style>
+</head>
+<body>
+<div id="estado"><span id="punto"></span><span id="texto">conectando…</span></div>
+<div id="especies">
+  <button data-e="pez" style="color:#4f9fff"><i></i><span>Pez</span></button>
+  <button data-e="cardumen" style="color:#9ee9ff"><i></i><span>Cardumen</span></button>
+  <button data-e="depredador" style="color:#ff3d22"><i></i><span>Depredador</span></button>
+  <button data-e="medusa" style="color:#ff52c7"><i></i><span>Medusa</span></button>
+  <button data-e="ameba" style="color:#1affb8"><i></i><span>Ameba</span></button>
+  <button data-e="gusano" style="color:#9e4dff"><i></i><span>Gusano</span></button>
+  <button data-e="caracol" style="color:#ff9e26"><i></i><span>Caracol</span></button>
+  <button data-e="plancton" style="color:#b3ff59"><i></i><span>Plancton</span></button>
+</div>
+<div id="aviso"></div>
+<div id="nacio"><i></i><span></span></div>
+<div id="cuadro"><canvas id="lienzo"></canvas><div id="pista">dibujá acá</div></div>
+<div id="barra">
+  <button id="deshacer">Deshacer</button>
+  <button id="borrar">Borrar</button>
+  <div class="espacio"></div>
+  <button id="auto">Auto</button>
+  <button id="soltar" disabled>Soltar <small>⏎</small></button>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cuadro = $('cuadro'), lienzo = $('lienzo'), ctx = lienzo.getContext('2d');
+  const AUTO_MS = 2500;
+
+  // ── Estado ─────────────────────────────────────────────────────────────────────────────────
+  // La sesión sobrevive a recargas y reconexiones: la salida reconoce que es el mismo iPad y
+  // reemplaza su dibujo en vez de soltarlo como abandonado.
+  const sesion = sessionStorage.getItem('ipad.sesion') || `ipad-${Math.random().toString(36).slice(2, 10)}`;
+  sessionStorage.setItem('ipad.sesion', sesion);
+  let trazos = [];
+  try { trazos = JSON.parse(sessionStorage.getItem('ipad.trazos') || '[]'); } catch { trazos = []; }
+  const guardar = () => { try { sessionStorage.setItem('ipad.trazos', JSON.stringify(trazos)); } catch {} };
+  let aspecto = 16 / 9;
+  let organismos = 0;
+  let salidaViva = false;
+  let auto = localStorage.getItem('ipad.auto') !== '0';
+  let penVisto = false;
+
+  // ── Conexión (mismo patrón que la luz.html del show) ──────────────────────────────────────
+  const URL_WS = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?rol=ipad`;
+  let ws = null, conectado = false, espera = 500, reintento = null, ultimoMensaje = 0;
+  const enviar = m => { if (ws?.readyState === 1) { ws.send(JSON.stringify(m)); return true; } return false; };
+
+  function conectar() {
+    clearTimeout(reintento); reintento = null;
+    if (ws && ws.readyState < 2) return;
+    let s; try { s = new WebSocket(URL_WS); } catch { programar(); return; }
+    ws = s; ultimoMensaje = performance.now();
+    s.onopen = () => {
+      if (ws !== s) return;
+      conectado = true; espera = 500; ultimoMensaje = performance.now();
+      enviar({ t: 'hola', sesion });
+      enviar({ t: 'dibujo', trazos });       // la salida queda igual que este iPad
+      pintarEstado();
+    };
+    s.onmessage = e => {
+      if (ws !== s) return;
+      ultimoMensaje = performance.now();
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m.t === 'pantalla' && m.aspecto > 0) { if (Math.abs(m.aspecto - aspecto) > 1e-3) { aspecto = m.aspecto; acomodar(); } }
+      else if (m.t === 'estado') organismos = m.organismos;
+      else if (m.t === 'salida') {
+        // La pantalla volvió (se recargó, se reinició): se le reenvía el dibujo a medias.
+        const antes = salidaViva;
+        salidaViva = !!m.viva;
+        if (salidaViva && !antes) { enviar({ t: 'hola', sesion }); enviar({ t: 'dibujo', trazos }); }
+      }
+      else if (m.t === 'aviso') {
+        // La pantalla ya soltó estos trazos mientras el iPad no estaba: se borran acá.
+        if (Array.isArray(m.borrar) && m.borrar.length) {
+          const fuera = new Set(m.borrar);
+          trazos = trazos.filter(t => !fuera.has(t.id));
+          guardar(); redibujar();
+        }
+        anunciar(m.texto, m.color);
+      }
+      pintarEstado();
+    };
+    s.onclose = s.onerror = () => caer(s);
+  }
+  function caer(s) {
+    if (ws !== s) return;
+    ws = null; conectado = false; salidaViva = false;
+    s.onopen = s.onclose = s.onerror = s.onmessage = null;
+    try { s.close(); } catch {}
+    pintarEstado();
+    programar();
+  }
+  function programar() {
+    if (reintento) return;
+    reintento = setTimeout(() => { reintento = null; conectar(); }, espera);
+    espera = Math.min(espera * 2, 2000);
+  }
+  // Safari deja sockets "abiertos" sin red: sin noticias en 4 s se corta y se reconecta.
+  setInterval(() => { if (ws && performance.now() - ultimoMensaje > 4000) caer(ws); else enviar({ t: 'ping' }); }, 1500);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (!ws || ws.readyState > 1) { espera = 500; conectar(); }
+    pedirPantallaPrendida();
+  });
+
+  function pintarEstado() {
+    const listo = conectado && salidaViva;
+    $('punto').className = listo ? 'ok' : conectado ? 'medio' : '';
+    $('texto').textContent = !conectado ? 'sin conexión · reintentando'
+      : !salidaViva ? 'conectado · la pantalla no está abierta'
+      : `${organismos} ${organismos === 1 ? 'bicho' : 'bichos'} en el agua${penVisto ? ' · ✎' : ''}`;
+  }
+
+  // ── El cuadro: mismo aspecto que la pantalla de salida ────────────────────────────────────
+  let dpr = 1, ancho = 1, alto = 1;
+  function acomodar() {
+    const barra = 84 + 8, arriba = 44, margen = 16;
+    const W = innerWidth - margen * 2, H = innerHeight - barra - arriba - margen;
+    let w = W, h = W / aspecto;
+    if (h > H) { h = H; w = H * aspecto; }
+    ancho = Math.max(1, Math.round(w)); alto = Math.max(1, Math.round(h));
+    Object.assign(cuadro.style, { width: `${ancho}px`, height: `${alto}px`,
+      left: `${Math.round((innerWidth - ancho) / 2)}px`, top: `${Math.round(arriba + (H - alto) / 2)}px` });
+    dpr = Math.min(devicePixelRatio || 1, 3);
+    lienzo.width = Math.round(ancho * dpr); lienzo.height = Math.round(alto * dpr);
+    redibujar();
+  }
+  addEventListener('resize', acomodar);
+
+  // ── Dibujo local ──────────────────────────────────────────────────────────────────────────
+  // El mismo ancho relativo que en la pantalla (núcleo ≈ 0.3–0.66 % del alto) y un brillo cálido.
+  const ancho_ = p => (0.0030 + 0.0036 * p) * alto * dpr * 1.1;
+  function estilo() {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#fff1dc'; ctx.fillStyle = '#fff1dc';
+    ctx.shadowColor = 'rgba(255, 214, 170, .55)'; ctx.shadowBlur = 9 * dpr;
+  }
+  function segmento(pts, i) {
+    const W = lienzo.width, H = lienzo.height;
+    if (i === 0) {
+      ctx.beginPath(); ctx.arc(pts[0] * W, pts[1] * H, ancho_(pts[2]) / 2, 0, Math.PI * 2); ctx.fill();
+      return;
+    }
+    const a = (i - 1) * 3, b = i * 3;
+    ctx.lineWidth = ancho_((pts[a + 2] + pts[b + 2]) / 2);
+    ctx.beginPath(); ctx.moveTo(pts[a] * W, pts[a + 1] * H); ctx.lineTo(pts[b] * W, pts[b + 1] * H); ctx.stroke();
+  }
+  function redibujar() {
+    ctx.clearRect(0, 0, lienzo.width, lienzo.height);
+    estilo();
+    for (const t of trazos) for (let i = 0; i < t.pts.length / 3; i++) segmento(t.pts, i);
+    $('pista').style.opacity = trazos.length ? 0 : 1;
+    $('soltar').disabled = !trazos.length;
+  }
+
+  // ── Lápiz y dedos ─────────────────────────────────────────────────────────────────────────
+  const activos = new Map();      // pointerId → trazo
+  const pendientes = new Map();   // id de trazo → puntos nuevos sin mandar
+  let n = 0;
+  const r4 = x => Math.round(x * 10000) / 10000;
+
+  function punto(e) {
+    const r = lienzo.getBoundingClientRect();
+    // Con dedo Safari da presión 0 o 0.5 según el modelo: sólo el Pencil tiene presión real.
+    const p = e.pointerType === 'pen' ? Math.max(0.08, Math.min(1, e.pressure || 0.5)) : 0.5;
+    return [r4((e.clientX - r.left) / r.width), r4((e.clientY - r.top) / r.height), Math.round(p * 100) / 100];
+  }
+  function agregar(t, pt) {
+    const k = t.pts.length;
+    if (k) {
+      // Menos de 0.7 px de movimiento no agrega nada: el Pencil manda 240 por segundo.
+      const dx = (pt[0] - t.pts[k - 3]) * ancho, dy = (pt[1] - t.pts[k - 2]) * alto;
+      if (dx * dx + dy * dy < 0.5) return;
+    }
+    t.pts.push(...pt);
+    let p = pendientes.get(t.id); if (!p) pendientes.set(t.id, p = []);
+    p.push(...pt);
+    estilo(); segmento(t.pts, t.pts.length / 3 - 1);
+  }
+
+  lienzo.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    pedirPantallaPrendida();
+    if (e.pointerType === 'pen') { if (!penVisto) { penVisto = true; pintarEstado(); } }
+    // Con Pencil la palma apoyada no dibuja.
+    else if (penVisto && e.pointerType === 'touch') return;
+    cancelarAuto();
+    try { lienzo.setPointerCapture(e.pointerId); } catch {}
+    const t = { id: `${Date.now().toString(36)}-${++n}`, pts: [], fin: false };
+    trazos.push(t);
+    activos.set(e.pointerId, t);
+    $('pista').style.opacity = 0;
+    $('soltar').disabled = false;
+    agregar(t, punto(e));
+  }, { passive: false });
+
+  lienzo.addEventListener('pointermove', e => {
+    const t = activos.get(e.pointerId);
+    if (!t) return;
+    e.preventDefault();
+    const lista = e.getCoalescedEvents?.() ?? [];
+    for (const c of lista.length ? lista : [e]) agregar(t, punto(c));
+  }, { passive: false });
+
+  const terminar = e => {
+    const t = activos.get(e.pointerId);
+    if (!t) return;
+    activos.delete(e.pointerId);
+    t.fin = true;
+    mandar(true, t.id);
+    guardar();
+    if (!activos.size) programarAuto();
+  };
+  lienzo.addEventListener('pointerup', terminar);
+  lienzo.addEventListener('pointercancel', terminar);
+
+  // Los puntos nuevos salen como mucho una vez por cuadro.
+  function mandar(cerrar, idCerrado) {
+    for (const [id, pts] of pendientes) {
+      const t = trazos.find(x => x.id === id);
+      enviar({ t: 'trazo', id, pts, fin: !!t?.fin });
+    }
+    if (cerrar && !pendientes.has(idCerrado)) enviar({ t: 'trazo', id: idCerrado, pts: [], fin: true });
+    pendientes.clear();
+  }
+  (function cuadroA() { if (pendientes.size) mandar(false); requestAnimationFrame(cuadroA); })();
+
+  for (const tipo of ['gesturestart', 'gesturechange', 'contextmenu', 'dblclick']) {
+    document.addEventListener(tipo, e => e.preventDefault(), { passive: false });
+  }
+
+  // ── Soltar (con cuenta automática) ────────────────────────────────────────────────────────
+  let autoDesde = null;
+  function programarAuto() { if (auto && trazos.length) autoDesde = performance.now(); }
+  function cancelarAuto() { autoDesde = null; document.documentElement.style.setProperty('--prog', 0); }
+  (function anillo() {
+    if (autoDesde != null) {
+      const f = (performance.now() - autoDesde) / AUTO_MS;
+      document.documentElement.style.setProperty('--prog', Math.min(f, 1).toFixed(3));
+      if (f >= 1) soltar();
+    }
+    requestAnimationFrame(anillo);
+  })();
+
+  function soltar() {
+    cancelarAuto();
+    if (!trazos.length) return;
+    if (!(conectado && salidaViva)) {
+      avisar(conectado ? 'La pantalla no está abierta: el dibujo queda guardado acá' : 'Sin conexión: el dibujo queda guardado acá');
+      return;
+    }
+    for (const t of activos.values()) t.fin = true;
+    activos.clear();
+    mandar(false);
+    enviar({ t: 'soltar' });
+    // El dibujo se va del iPad cambiando de color, en el mismo momento en que nace en la pantalla.
+    const copia = document.createElement('canvas');
+    copia.width = lienzo.width; copia.height = lienzo.height;
+    copia.getContext('2d').drawImage(lienzo, 0, 0);
+    copia.className = 'se-va';
+    cuadro.appendChild(copia);
+    setTimeout(() => copia.remove(), 1300);
+    trazos = [];
+    guardar();
+    redibujar();
+  }
+
+  function deshacer() {
+    cancelarAuto();
+    if (!trazos.length) return;
+    const t = trazos.pop();
+    for (const [k, v] of activos) if (v === t) activos.delete(k);
+    pendientes.delete(t.id);
+    enviar({ t: 'deshacer' });
+    guardar(); redibujar();
+  }
+  function borrar() {
+    cancelarAuto();
+    trazos = []; activos.clear(); pendientes.clear();
+    enviar({ t: 'borrar' });
+    guardar(); redibujar();
+  }
+
+  let nacioHasta = 0;
+  function anunciar(texto, color) {
+    const n = $('nacio');
+    n.querySelector('span').textContent = texto;
+    n.querySelector('i').style.color = color;
+    n.classList.add('ver');
+    nacioHasta = performance.now() + 3800;
+    setTimeout(() => { if (performance.now() >= nacioHasta) n.classList.remove('ver'); }, 3900);
+  }
+
+  let avisoHasta = 0;
+  function avisar(texto) {
+    const a = $('aviso'); a.textContent = texto; a.classList.add('ver');
+    avisoHasta = performance.now() + 2600;
+    setTimeout(() => { if (performance.now() >= avisoHasta) a.classList.remove('ver'); }, 2700);
+  }
+
+  $('soltar').addEventListener('click', soltar);
+  for (const b of document.querySelectorAll('#especies button')) {
+    b.addEventListener('click', () => {
+      if (!(conectado && salidaViva)) { avisar('La pantalla no está conectada'); return; }
+      enviar({ t: 'demo', especie: b.dataset.e });
+    });
+  }
+  $('deshacer').addEventListener('click', deshacer);
+  $('borrar').addEventListener('click', borrar);
+  const pintarAuto = () => { $('auto').classList.toggle('on', auto); $('auto').textContent = auto ? 'Auto 2,5 s' : 'Auto: no'; };
+  $('auto').addEventListener('click', () => {
+    auto = !auto; localStorage.setItem('ipad.auto', auto ? '1' : '0'); pintarAuto();
+    if (!auto) cancelarAuto(); else if (!activos.size) programarAuto();
+  });
+  // Con teclado (Magic Keyboard): Enter suelta, ⌘Z deshace.
+  addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); soltar(); }
+    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); deshacer(); }
+    else if (e.key === 'Backspace') { e.preventDefault(); deshacer(); }
+  });
+
+  // ── Pantalla prendida ─────────────────────────────────────────────────────────────────────
+  let wakeLock = null;
+  async function pedirPantallaPrendida() {
+    if (wakeLock || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+    try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch {}
+  }
+
+  pintarAuto();
+  acomodar();
+  pintarEstado();
+  conectar();
+})();
+</script>
+</body>
+</html>

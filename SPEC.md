@@ -76,7 +76,7 @@ show sigue.
   `camara.yArriba` / `camara.yAbajo` (sólo para ubicar la ventana de la llamada en la imagen).
 - Territorios: x de pantalla; "afuera" = **−0.08** (izquierda) / **1.08** (derecha).
 
-## Escenas (`ESCENAS` en config.js; ids `'0'`…`'5'`, teclas 0–5)
+## Escenas (`ESCENAS` en config.js; ids `'0'`…`'6'`, teclas 0–6)
 
 | id | nombre | qué hace al entrar (Show.entrar) |
 |---|---|---|
@@ -85,6 +85,7 @@ show sigue.
 | 2 | Entrada | territorios **siempre limpios**; fundido a 0 (1 s desde negro, 0.6 s si no); ambientes a 1 en 0.5 s; llamada cerrada. `entrada.lineaSeVa === 'apretar'` → `despliegue` 1 → 0 y pad a `escenas.grave['2']` en `despliegueSeg`; `'entrada'` → quedan hasta que el primer territorio se activa. Viniendo de negro la línea no reaparece. Con el despliegue en 0, base = `'negro'`. |
 | 3 | Saltos | si no hay mezcla, `terr.mezclar(mezclaSeg/2)` (los que faltan entran barriendo); ambientes a 0 en 2 s; la línea se repliega si quedaba; llamada cerrada. Fondo = la mezcla, quieta. |
 | 4 | Llamada | igual fondo que 3 (si no hay mezcla, se arma). Ring `llamada.ringSeg` s y después `abrirLlamada()` (0 = abre ya). ATENDER abre antes; COLGAR cierra; 4 otra vez después de colgar la reabre. |
+| 6 | Dibujo | `fundido` → 1 en 0.8 s, pad a `escenas.grave['6']` (0), ambientes a 0, llamada cerrada, ring apagado; `peces.mostrar(true)` (el canvas de los peces aparece en 0.6 s). Al entrar a cualquier otra escena, `peces.mostrar(false)`. Si se venía del apagón, `audio.apagar(false)`. |
 | 5 | Final | `quiebre = k²` e `interferencia = k^1.4` con `k = (t − t0) / final.seg`; en k = 1 **apagón**: `fundido = 1` al instante, `audio.apagar(true)`, llamada cerrada, ring apagado, golpes y flash cortados. La llamada abierta sigue durante el quiebre. Queda así hasta otra escena. |
 
 Reglas:
@@ -101,13 +102,42 @@ Reglas:
 - **ATENDER**: en 5 abre la llamada ahí mismo (sin salir del final); en el apagón sólo avisa
   ("Apagón: apretá una escena para volver"); desde otra escena pasa a 4 y abre **sin ring**.
 
-## Protocolo (WebSocket `/ws?rol=salida|control`)
+## Peces (`src/salida/Peces.js` + `src/peces/`) — escena 6
+
+La herramienta de dibujo de `showmisiones/muestra`, **copiada** (no importada) en `src/peces/`
+(`config.js`, `mundo/*`, `render/{Lienzo,LoteLuz,Fondo}.js`) y `public/ipad.html` (+ `ipad.webmanifest`).
+Cambios respecto de la muestra: `Lienzo` mide su contenedor, va a 1 píxel por punto (`?dpr=2` para
+otra cosa) y tiene `setBrillo(0..1.5)` (× `CONFIG.bloom.fuerza`); sin Ableton (`ritmo` = `{ pulso: 0,
+reloj: () => null }`: cada bicho late a su ritmo).
+
+```js
+const peces = new Peces({ contenedor: $('peces'), enviar: m => enlace.enviar(m) });   // salida/main.js
+peces.iniciar()          // carga three (import dinámico, chunk aparte) y compila con un cuadro invisible; main lo llama a los 4 s
+peces.mostrar(on)        // Show: true sólo en la 6 (fundido de 0.6 s; apagado no cuesta nada)
+peces.cuadro(dt)         // Show.update, cada cuadro, después de render.dibujar
+peces.mensaje(m)         // un mensaje del iPad (con `de`); 'demo' → un bicho de prueba
+peces.lanzar(especie?) · peces.soltar() · peces.limpiar()     // acción 'peces' {op: 'demo'|'soltar'|'limpiar', especie?}
+peces.setConfig(cfg)     // cfg.peces.brillo
+peces.estado             // { lienzo: 'sin-iniciar'|'cargando'|'ok'|'error', backend, error, organismos, ipads, dibujando, visible } → estado.peces
+```
+`#peces` (index.html) es un div fijo encima del canvas del show (z-index 1, debajo del HUD).
+
+**Sala, rol `ipad`** (`/ws?rol=ipad`, el protocolo de la sala de la muestra): el iPad no recibe nada
+del show (ni `hola`, ni config, ni estado). iPad → sala: `hola {sesion}`, `trazo {id, pts[u,v,p…], fin}`,
+`deshacer`, `borrar`, `soltar`, `dibujo {trazos}`, `demo {especie}`, `ping` → a la salida como
+`{ t:'ipad', m: {…, de: sesion} }` (+ `ipad-fuera` al cerrarse). Sala → salida: `{ t:'ipads', n }`.
+Salida → sala: `{ t:'peces', m }` con `m` = `pantalla {aspecto}` | `estado {organismos}` (a todos los
+iPads, y se recuerdan para el que entra) | `aviso {de, texto, color, borrar?}` (sólo al iPad de esa
+sesión). Sala → iPad: `pantalla`, `estado`, `salida {viva}`, `aviso`, `pong`. En modo sin servidor
+(SalaLocal) no hay iPads.
+
+## Protocolo (WebSocket `/ws?rol=salida|control|ipad`)
 
 Lo implementa `server/sala.mjs` (sin cambios en v3) y, sin servidor, `src/comun/SalaLocal.js`. Todo
 mensaje es JSON `{ t: '<tipo>', ... }`. La sala le pone `de: <id del cliente>` a lo que reenvía.
 
 **Botonera → salida** (la sala reenvía):
-- `{ t:'escena', id }` con id ∈ `'0'…'5'`.
+- `{ t:'escena', id }` con id ∈ `'0'…'6'`.
 - `{ t:'accion', a, ... }`:
   - `a:'paso'` — PASO AUTO (escena 2; ver Territorios). `'barrido'` queda como alias (v2).
   - `a:'mezclar'` — los dos territorios a toda la pantalla en `entrada.mezclaSeg`.
@@ -538,13 +568,15 @@ conserva.
 
 ## Botonera (`src/control/`)
 
-Barra de escenas 0–5 (estado: EN PANTALLA / SONANDO / QUIEBRE n % / APAGADO / EN ESPERA / SIN
+Barra de escenas 0–6 (estado: EN PANTALLA / SONANDO / QUIEBRE n % / APAGADO / EN ESPERA / SIN
 CONFIRMAR) y pastillas. Paneles: LÍNEA (fader ALTURA a ritmo de cuadro, MANUAL/AUTO — AUTO manda además
 `{a:'altura', auto:true}` —, tono, MIDI con BUSCAR MIDI / APRENDER / OLVIDAR / invertir / monitor),
 ENTRADA (pista, chips, PASO AUTO, MEZCLAR, SEGUIR PERSONAS, REINICIAR con dos toques, deslizadores A/B
-de −0.08 a 1.08), SALTOS (colores del flash), LLAMADA, FINAL, CÁMARA (FIJAR IZQ/DER/ARRIBA/ABAJO con
+de −0.08 a 1.08), SALTOS (colores del flash), LLAMADA, FINAL, DIBUJO · PECES (dirección del iPad =
+las de `red` con `ipad.html`, iPads, bichos, bichos de prueba, SOLTAR, LIMPIAR con dos toques,
+Resplandor), CÁMARA (FIJAR IZQ/DER/ARRIBA/ABAJO con
 click, rectángulo de la pantalla y zona ignorada, ignorarLlamada, exposición), ELEMENTOS, AUDIO
-(volúmenes, botones de escena por MIDI con APRENDER), SISTEMA. Teclado: 0–5, B/N/M, R, A, C, ESPACIO =
+(volúmenes, botones de escena por MIDI con APRENDER), SISTEMA. Teclado: 0–6, B/N/M, R, A, C, ESPACIO =
 paso, Esc cancela APRENDER/FIJAR (ignorado mientras se escribe en un campo).
 
 APRENDER con eventos 'midi': `midi.fader` sólo acepta CC (`'cc:c:n'`); `midi.escenas.<id>` acepta
@@ -575,6 +607,7 @@ temporal: no tocan `config.local.json`. Capturas e informes en `capturas/` (no v
 | Visión (caminata, saltos, llamada, cruce, pantalla, exposición…) | `node tools/escenario-prueba.mjs [partes…]` (todo ~15 min) | 5214 (`PUERTO=`) |
 | Visión integrada con la salida (escena 3) | `node tools/escenario-salida.mjs` | 5214 (`PUERTO=`) |
 | Llamada (manos, fuentes, WebRTC, salida) | `node tools/llamada-probar.mjs [manos\|fuentes\|rtc\|salida\|banco]` | 5198 (`ITBA_PUERTO=`, o `ITBA_URL=`) |
+| Escena 6 · dibujo (salida real + página real del iPad + iPad falso que dibuja un pez + botonera simulada) | `node tools/dibujo-prueba.mjs` (capturas en `capturas/dibujo/`) | 5250 (`PUERTO=`) |
 | Punta a punta v3 (`npm run probar`): la escaleta entera con la cámara falsa `cruce.y4m` y MIDI simulado, la zona ignorada con `pantalla.y4m` y el sitio de GitHub Pages | `node tools/probar.mjs [--solo escaleta\|pantalla\|pages]` (capturas e `informe.json` en `capturas/e2e-v3/`) | 5240 y 5241 (`PUERTO=`, `PUERTO_PAGES=`) |
 
 Los medios de prueba (`tools/medios/*.y4m`, p. ej. `cruce.y4m`, `saltos.y4m`, `caminata.y4m`) se

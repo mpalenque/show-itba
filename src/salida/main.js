@@ -7,6 +7,7 @@ import { Llamada } from '../vision/Llamada.js';
 import { Manos } from '../vision/Manos.js';
 import { Show } from './Show.js';
 import { MidiEntrada } from './MidiEntrada.js';
+import { Peces } from './Peces.js';
 import { SIN_SERVIDOR } from '../comun/modo.js';
 import { olvidarUrls } from '../comun/archivosLocales.js';
 
@@ -18,7 +19,7 @@ import { olvidarUrls } from '../comun/archivosLocales.js';
 //   llamada (ventana capturada / dispositivo / archivo) ─→ Llamada ─→ Manos (MediaPipe) ─→ Show (maracas)
 //   Show ─→ AudioMotor (pad, agua/fuego/vapor, bombo, snare, maracas, ring, interferencia)
 //
-// Teclas (respaldo de la botonera): H panel · F pantalla completa · 0–5 escenas · B bombo · N snare
+// Teclas (respaldo de la botonera): H panel · F pantalla completa · 0–6 escenas (6 = dibujo) · B bombo · N snare
 // · M maracas · R ring · A atender · C colgar · ESPACIO paso auto (escena 2).
 
 const $ = id => document.getElementById(id);
@@ -55,10 +56,13 @@ async function arrancar() {
     alEscena: id => show?.comando({ t: 'escena', id }),
     alMensaje: m => show?.evento('midi', '', { midi: m }),
   });
-  show = new Show({ render, audio, esc, llamada, manos, enlace: null, config, midi });
+  // Escena 6: los peces que se dibujan en el iPad (su propio canvas, encima del show).
+  const peces = new Peces({ contenedor: $('peces'), enviar: m => enlace?.enviar(m) ?? false });
+  show = new Show({ render, audio, esc, llamada, manos, enlace: null, config, midi, peces });
   midi.setConfig(config);
   enlace = new Enlace({
     rol: 'salida',
+    alConectar: () => peces.conectado(),
     alMensaje: m => {
       try {
         switch (m.t) {
@@ -85,6 +89,9 @@ async function arrancar() {
             if (m.n > 0) publicarDispositivos();
             break;
           case 'rtc': llamada.mensaje(m); break;
+          // El iPad que dibuja (escena 6): sus trazos, y cuántos iPads hay.
+          case 'ipad': peces.mensaje(m.m); break;
+          case 'ipads': peces.ipads = Number(m.n) || 0; break;
           default: break;
         }
       } catch (e) { console.error('[salida] mensaje', m?.t, e); }
@@ -94,7 +101,10 @@ async function arrancar() {
   enlace.conectar();
 
   // Para la consola y las pruebas.
-  window.itba = { show, render, audio, esc, llamada, manos, enlace, midi, get config() { return config; } };
+  window.itba = { show, render, audio, esc, llamada, manos, enlace, midi, peces, get config() { return config; } };
+  // El canvas de los peces (three.js) se arma en segundo plano, después del arranque del show: así la
+  // escena 6 aparece al instante cuando se la pide.
+  setTimeout(() => peces.iniciar(), 4000);
 
   // Los módulos arrancan en paralelo: ninguno frena al dibujo.
   audio.iniciar().then(() => { audio.setConfig(config); }).catch(e => console.error('[salida] audio', e));
@@ -135,7 +145,7 @@ async function arrancar() {
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
     const k = e.key.toLowerCase();
-    if (/^[0-5]$/.test(k)) { show.comando({ t: 'escena', id: k }); return; }
+    if (/^[0-6]$/.test(k)) { show.comando({ t: 'escena', id: k }); return; }
     switch (k) {
       case 'h': mostrarHud(hud.hidden); break;
       case 'f':
@@ -205,9 +215,10 @@ function pintarHud(show, enlace, fps) {
     `línea: altura ${f2(h.altura)} · ${h.modo} · ${h.tonoHz} Hz · despliegue ${f2(h.despliegue)} · fondo ${s.base}`,
     `entrada: ${(en.territorios ?? []).map(terr).join(' · ')}${en.mezclado ? ` · MEZCLADOS (silencio ${Math.round((en.silencio ?? 0) * 100)} %)` : en.mezcla > 0 ? ` · mezcla ${f2(en.mezcla)}` : ''}${s.saltosActivos ? ' · saltos ON' : ''}`,
     s.final ? `final: ${s.final.apagado ? '<b>APAGADO</b>' : `quiebre ${Math.round(s.final.progreso * 100)} %`}` : null,
+    s.peces ? `dibujo: ${ok(s.peces.lienzo === 'ok', `${s.peces.backend} · ${s.peces.organismos} bicho(s)`, s.peces.error ?? s.peces.lienzo)} · iPads: <b>${s.peces.ipads}</b>${s.peces.dibujando ? ` · dibujando ${s.peces.dibujando}` : ''} · ${location.hostname === 'localhost' ? 'iPad: http://<ip-de-la-mac>:' + location.port + '/ipad.html' : `iPad: ${location.origin}/ipad.html`}` : null,
     `llamada: ${ok(ll.conectada, `${ll.fuente} ${ll.ancho}×${ll.alto}`, ll.detalle ?? `${ll.fuente ?? ''} sin video`)}${ll.abierta ? ' · ABIERTA' : ''}${ll.ring ? ' · RING' : ''} · manos: ${s.manos.modelo ?? '…'} (${s.manos.n})`,
     `MIDI: ${ok(md.permiso === 'granted' && !md.error, `permiso ok · ${(md.entradas ?? []).length} entrada(s)${(md.entradas ?? []).length ? ` (${md.entradas.map(i => i.nombre).join(', ')})` : ''}`, md.permiso === 'sin-midi' ? 'este navegador no tiene MIDI' : md.error ? `no abre: ${md.error}` : `sin permiso (${md.permiso ?? '?'}): BUSCAR MIDI en la botonera`)}${md.fader != null ? ` · fader ${f2(md.fader)}` : ''}`,
-    '<span class="tenue">[H] panel  [F] pantalla completa  [0-5] escenas  [B/N/M] bombo/snare/maracas  [R] ring  [A] atender  [C] colgar  [ESPACIO] paso auto</span>',
+    '<span class="tenue">[H] panel  [F] pantalla completa  [0-6] escenas  [B/N/M] bombo/snare/maracas  [R] ring  [A] atender  [C] colgar  [ESPACIO] paso auto</span>',
   ];
   $('hud').innerHTML = lineas.filter(Boolean).join('\n');
 }

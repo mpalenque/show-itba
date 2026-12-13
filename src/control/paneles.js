@@ -80,6 +80,7 @@ export const DESL = {
   'audio.shaker': { etiqueta: 'Maracas', min: 0, max: 1, paso: 0.01, formato: pct, ayuda: 'Las maracas de quien llama' },
   'audio.ring': { etiqueta: 'Ring', min: 0, max: 1, paso: 0.01, formato: pct, ayuda: 'Volumen del teléfono' },
   'audio.interferencia': { etiqueta: 'Interferencia', min: 0, max: 1, paso: 0.01, formato: pct, ayuda: 'La interferencia del final (escena 5)' },
+  'peces.brillo': { etiqueta: 'Resplandor', min: 0, max: 1.5, paso: 0.05, formato: pct, ayuda: 'El brillo difuso alrededor de los bichos de luz (como en la muestra). 0 = sin resplandor: sólo las líneas' },
   'render.escala': { etiqueta: 'Resolución', min: 0.5, max: 1, paso: 0.05, formato: pct, ayuda: 'Resolución interna del render respecto de la ventana (bajala si no llega a 60 fps)' },
   'render.grano': { etiqueta: 'Grano', min: 0, max: 0.3, paso: 0.005, formato: f3 },
 };
@@ -87,7 +88,7 @@ export const DESL = {
 const NOMBRE_SECCION = {
   camara: 'Cámara', horizontal: 'Línea (esc. 1)', entrada: 'Entrada (esc. 2)', costura: 'Bordes', escenas: 'Escenas',
   elementos: 'Elementos', saltos: 'Saltos', shaker: 'Maracas', llamada: 'Llamada', final: 'Final', audio: 'Audio',
-  midi: 'MIDI (controlador)', render: 'Render',
+  midi: 'MIDI (controlador)', peces: 'Dibujo (esc. 6)', render: 'Render',
 };
 
 const VIDEO = /\.(mp4|webm|mov|m4v)$/i;
@@ -1033,6 +1034,60 @@ export function panelFinal(ctx) {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════════════════════════
+// DIBUJO · PECES (escena 6): la herramienta de dibujo de la muestra. Una chica dibuja en el iPad y lo
+// dibujado aparece en la pantalla y nada (pez, cardumen, medusa, depredador…).
+// ═════════════════════════════════════════════════════════════════════════════════════════════════
+const ESPECIES_PRUEBA = [['pez', 'PEZ'], ['cardumen', 'CARDUMEN'], ['medusa', 'MEDUSA'], ['depredador', 'DEPREDADOR']];
+
+export function panelDibujo(ctx) {
+  const { S } = ctx;
+  const F = fabricas(ctx);
+  const estado = chip('estado-dibujo');
+  const urls = h('div', { class: 'urls urls-ipad' });
+  const info = h('div', { class: 'chips' });
+  const ipads = chip(), bichos = chip(), dibujando = chip();
+  info.append(ipads, bichos, dibujando);
+  const pruebas = ESPECIES_PRUEBA.map(([especie, texto]) =>
+    boton(texto, () => ctx.accion('peces', { op: 'demo', especie }), { titulo: `Un ${texto.toLowerCase()} dibujado solo (sin iPad), como los botones de arriba del iPad` }));
+  const bAzar = boton('AL AZAR', () => ctx.accion('peces', { op: 'demo' }), { titulo: 'Un bicho de prueba cualquiera' });
+  const bSoltar = boton('SOLTAR', () => ctx.accion('peces', { op: 'soltar' }), { titulo: 'Suelta ya lo que se esté dibujando en el iPad (como su botón Soltar)' });
+  const bLimpiar = botonConfirmar('LIMPIAR', () => ctx.accion('peces', { op: 'limpiar' }), { clase: 'peligro', armado: '¿SEGURO? OTRA VEZ' });
+
+  const el = panel({
+    id: 'dibujo', titulo: 'DIBUJO · PECES', chip: 'ESC. 6', extra: estado,
+    cuerpo: [
+      sub('El iPad entra a'),
+      SIN_SERVIDOR
+        ? nota('El iPad necesita el servidor en la Mac (ABRIR ITBA.command): en modo sin servidor sólo andan los bichos de prueba de abajo.', 'alerta')
+        : urls,
+      info,
+      sub('Bichos de prueba (sin iPad)'),
+      h('div', { class: 'botonera-fila' }, pruebas),
+      h('div', { class: 'botonera-fila' }, bAzar, bSoltar, bLimpiar),
+      F.desl('peces.brillo').el,
+      nota('En el iPad: Safari → esa dirección → Compartir › Agregar a pantalla de inicio (abre sin barras) y Bloqueo automático en Nunca. Se dibuja con el dedo o el Pencil; al soltar (botón o solo a los 2,5 s) el dibujo se vuelve un bicho que nada. Fuera de la escena 6 lo que se dibuja queda guardado y aparece al entrar.', 'fina'),
+    ],
+  });
+
+  ctx.on('red', () => {
+    const lista = (S.red ?? []).map(u => String(u).replace(/control\.html$/, 'ipad.html'));
+    urls.replaceChildren(...(lista.length ? lista.map(u => h('a', { href: u, target: '_blank', rel: 'noopener' }, u)) : [h('span', { class: 'nota' }, 'Sin red: el iPad no puede entrar (conectá la Mac y el iPad al mismo WiFi).')]));
+  });
+  ctx.on('estado', () => {
+    const e = ctx.estadoFresco();
+    const p = e?.peces;
+    if (!e || !p) { ponerChip(estado, 'apagado', '—'); for (const c of [ipads, bichos, dibujando]) ponerChip(c, 'apagado', ''); return; }
+    if (p.lienzo === 'error') ponerChip(estado, 'error', 'NO ARRANCÓ', p.error ?? '');
+    else if (p.lienzo !== 'ok') ponerChip(estado, 'alerta', 'CARGANDO…');
+    else ponerChip(estado, e.escena === '6' ? 'ok' : 'apagado', e.escena === '6' ? `EN PANTALLA · ${p.backend ?? ''}` : 'LISTO');
+    ponerChip(ipads, num(p.ipads) > 0 ? 'ok' : 'alerta', `${num(p.ipads)} IPAD${num(p.ipads) === 1 ? '' : 'S'}`);
+    ponerChip(bichos, 'apagado', `${num(p.organismos)} BICHO${num(p.organismos) === 1 ? '' : 'S'}`);
+    ponerChip(dibujando, num(p.dibujando) > 0 ? 'vivo' : 'apagado', num(p.dibujando) > 0 ? 'DIBUJANDO' : '');
+  });
+  return { el, activo: e => e?.escena === '6' };
+}
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════════
 // CÁMARA DEL ESCENARIO
 // ═════════════════════════════════════════════════════════════════════════════════════════════════
 const RESOLUCIONES = [
@@ -1412,7 +1467,7 @@ export function panelSistema(ctx) {
       sub('Registro'),
       registro,
       h('p', { class: 'nota fina teclas' },
-        'Teclas: ', h('kbd', {}, '0'), '–', h('kbd', {}, '5'), ' escenas · ', h('kbd', {}, 'ESPACIO'), ' paso auto · ',
+        'Teclas: ', h('kbd', {}, '0'), '–', h('kbd', {}, '6'), ' escenas · ', h('kbd', {}, 'ESPACIO'), ' paso auto · ',
         h('kbd', {}, 'B'), ' bombo · ', h('kbd', {}, 'N'), ' snare · ', h('kbd', {}, 'M'), ' maracas · ',
         h('kbd', {}, 'R'), ' ring · ', h('kbd', {}, 'A'), ' atender · ', h('kbd', {}, 'C'), ' colgar · ', h('kbd', {}, 'Esc'), ' cancela'),
     ],

@@ -53,9 +53,10 @@ class Valor {
 }
 
 export class Show {
-  constructor({ render, audio, esc, llamada, manos, enlace, config, midi = null }) {
+  constructor({ render, audio, esc, llamada, manos, enlace, config, midi = null, peces = null }) {
     this.render = render; this.audio = audio; this.esc = esc;
     this.llamada = llamada; this.manos = manos; this.enlace = enlace; this.midi = midi;
+    this.peces = peces;            // escena 6: los dibujos del iPad (Peces.js), su propio canvas encima
     this.cfg = config;
     this.t = 0;
     this.escena = '0';
@@ -120,7 +121,7 @@ export class Show {
         .then(a => { if (this.elementosCargados[i] === clave) return this.render.cargarElemento?.(i, { nombre: el.nombre, archivo: a }); })
         .catch(e => console.warn('[show] elemento', i, e));
     });
-    for (const m of [this.audio, this.esc, this.llamada, this.manos]) {
+    for (const m of [this.audio, this.esc, this.llamada, this.manos, this.peces]) {
       try { m?.setConfig?.(cfg); } catch (e) { console.warn('[show] setConfig', e); }
     }
   }
@@ -170,6 +171,14 @@ export class Show {
         break;
       case 'audio': this.audio.reanudar?.(); break;
       case 'recargar': this._recargar(); break;
+      // Escena 6: bicho de prueba (especie o al azar), soltar lo que se está dibujando, disolver todos.
+      case 'peces':
+        if (!this.peces) break;
+        if (m.op === 'demo') this.peces.lanzar(m.especie);
+        else if (m.op === 'soltar') this.peces.soltar();
+        else if (m.op === 'limpiar') this.peces.limpiar();
+        if (this.escena !== '6' && (m.op === 'demo' || m.op === 'soltar')) this.evento('aviso', `Los peces se ven en la escena 6 · ${NOMBRE['6']}`);
+        break;
       case 'completar':
       case 'costura':
         this.evento('aviso', `«${m.a}» ya no existe: usá MEZCLAR o los deslizadores A/B (recargá la botonera)`);
@@ -209,6 +218,8 @@ export class Show {
     const cfg = this.cfg;
     const D = Math.max(0.05, cfgNum(cfg.horizontal.despliegueSeg, 1.6));
     const pad = clamp(cfgNum(cfg.escenas.grave[id], 0));
+    // Los peces sólo se ven en la 6 (al salir se apagan con un fundido; los bichos quedan guardados).
+    this.peces?.mostrar(id === '6');
 
     switch (id) {
       case '0':
@@ -276,6 +287,15 @@ export class Show {
         }
         break;
       }
+      case '6':
+        // DIBUJO: el show queda en negro y en silencio debajo; arriba, el mar con lo que se dibuja en el iPad.
+        this.fundido.a(1, 0.8);
+        this.audio.grave?.objetivo(pad, 1.2);
+        this.ambiente.a(0, 1.2);
+        this.lineaEspera = false;
+        this.cerrarLlamada();
+        this.ring(false);
+        break;
       default: break;
     }
   }
@@ -436,6 +456,7 @@ export class Show {
       if (p.apagado === true) this._apagon();
       else this.finalT0 = this.t - clamp(cfgNum(Number(p.finalSeg), 0), 0, Math.max(0.5, cfgNum(cfg.final.seg, 10)));
     }
+    if (id === '6') { this.fundido.a(1, 0); this.peces?.mostrar(true); }
     this.evento('aviso', `Salida recargada: retomo la escena ${id}${this.apagado ? ' (apagada)' : ''}`);
   }
 
@@ -557,6 +578,7 @@ export class Show {
     };
     this.render.dibujar(ev);
     this.ultimoEv = ev;
+    this.peces?.cuadro(dt);
     this._publicar();
   }
 
@@ -665,6 +687,7 @@ export class Show {
         ? { progreso: this.apagado ? 1 : (this.finalT0 != null ? r3(clamp((this.t - this.finalT0) / seg)) : 0), apagado: this.apagado }
         : null,
       midi: this.midi?.estado ?? { permiso: '?', entradas: [], fader: null },
+      peces: this.peces?.estado ?? null,
       sonido: this.medidores,
       grave: { nivel: clamp(cfgNum(a.grave?.nivel, 0) * this.cfg.audio.grave * this.cfg.audio.master), corte: this.altura },
       audio: { estado: a.estado, salidaId: a.salidaId ?? this.cfg.audio.salidaId, error: a.error ?? null },

@@ -16,7 +16,7 @@ import { Enlace } from '../comun/Enlace.js';
 import { h, ahora, apretar } from './ui.js';
 import { CapturaLlamada } from './captura.js';
 import {
-  cabecera, panelLinea, panelEntrada, panelSaltos, panelLlamada, panelFinal, panelCamara, panelElementos, panelAudio, panelSistema,
+  cabecera, panelLinea, panelEntrada, panelSaltos, panelLlamada, panelFinal, panelDibujo, panelCamara, panelElementos, panelAudio, panelSistema,
   textoAsignacion,
 } from './paneles.js';
 
@@ -401,6 +401,7 @@ const P = {
   saltos: panelSaltos(ctx),
   llamada: panelLlamada(ctx),
   final: panelFinal(ctx),
+  dibujo: panelDibujo(ctx),
   camara: panelCamara(ctx),
   elementos: panelElementos(ctx),
   audio: panelAudio(ctx),
@@ -412,9 +413,9 @@ const P = {
 // SALTOS | ENTRADA y la cámara, que la mira | LLAMADA, FINAL y ajustes), en el iPad dos (LÍNEA |
 // ENTRADA), en un teléfono una.
 const ORDEN = {
-  3: [['linea', 'saltos', 'elementos'], ['entrada', 'camara'], ['llamada', 'final', 'audio', 'sistema']],
-  2: [['linea', 'saltos', 'final', 'elementos'], ['entrada', 'camara', 'llamada', 'audio', 'sistema']],
-  1: [['linea', 'entrada', 'saltos', 'llamada', 'final', 'camara', 'elementos', 'audio', 'sistema']],
+  3: [['linea', 'saltos', 'elementos'], ['entrada', 'camara'], ['llamada', 'final', 'dibujo', 'audio', 'sistema']],
+  2: [['linea', 'saltos', 'final', 'dibujo', 'elementos'], ['entrada', 'camara', 'llamada', 'audio', 'sistema']],
+  1: [['linea', 'entrada', 'saltos', 'llamada', 'final', 'dibujo', 'camara', 'elementos', 'audio', 'sistema']],
 };
 const columnas = h('main', { class: 'columnas' });
 let nColumnas = 0;

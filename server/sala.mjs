@@ -25,6 +25,9 @@ import { CONFIG_DEFECTO, IDS_ESCENA, esObjeto, mezclar, normalizar } from '../sr
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ARCHIVO_CONFIG = join(RAIZ, 'config.local.json');
 const DESDE_CONTROL = new Set(['escena', 'accion']);
+// Lo que puede mandar el iPad que dibuja (escena 6, public/ipad.html); a la salida le llega envuelto
+// en { t: 'ipad', m } (así sus 'hola' no se confunden con los de la sala) y con `de` = su sesión.
+const TIPOS_IPAD = new Set(['trazo', 'deshacer', 'borrar', 'soltar', 'dibujo', 'demo']);
 const DESDE_SALIDA = new Set(['estado', 'vision', 'miniatura', 'miniatura-llamada', 'evento', 'dispositivos']);
 const EXT_ELEMENTO = /\.(jpe?g|png|webp|gif|avif|mp4|webm|mov|m4v)$/i;
 const EXT_AUDIO = /\.(wav|mp3|ogg|m4a|aac|flac)$/i;
@@ -58,6 +61,59 @@ export function crearSala({ puerto = 5190, log = console.log, cerrarOtros = fals
   const publicarPresencia = () => {
     a('salida', { t: 'controles', n: clientes('control').length });
     a('control', { t: 'salida', viva: clientes('salida').length > 0, n: clientes('salida').length });
+    a('ipad', { t: 'salida', viva: clientes('salida').length > 0 });
+  };
+  // Escena 6 (dibujo): lo último que dijo la salida para los iPads (un iPad que entra lo recibe ya).
+  let pantallaPeces = { t: 'pantalla', aspecto: 16 / 9 };
+  let estadoPeces = { t: 'estado', organismos: 0 };
+  const publicarIpads = () => a('salida', { t: 'ipads', n: clientes('ipad').length });
+
+  // Un iPad que dibuja: sólo habla de su dibujo (no recibe la config, el estado del show ni nada de la
+  // botonera). Mismo protocolo que la sala de la muestra: la sesión la pone el iPad y sobrevive a la
+  // reconexión; hasta que llega su `hola` se usa una provisoria.
+  const conectarIpad = c => {
+    c.sesion = `tmp-${c.id}`;
+    enviar(c, pantallaPeces);
+    enviar(c, estadoPeces);
+    enviar(c, { t: 'salida', viva: clientes('salida').length > 0 });
+    publicarIpads();
+    log(`[itba] iPad de dibujo conectado (${c.id})`);
+    c.on('message', raw => {
+      let m; try { m = JSON.parse(raw); } catch { return; }
+      if (!esObjeto(m) || typeof m.t !== 'string') return;
+      if (m.t === 'ping') { enviar(c, { t: 'pong', id: m.id }); return; }
+      if (m.t === 'hola') {
+        if (typeof m.sesion === 'string' && m.sesion.length <= 40) c.sesion = m.sesion;
+        a('salida', { t: 'ipad', m: { t: 'hola', de: c.sesion } });
+        return;
+      }
+      if (!TIPOS_IPAD.has(m.t)) return;
+      a('salida', { t: 'ipad', m: { ...m, de: c.sesion } });
+    });
+    c.on('close', () => {
+      publicarIpads();
+      // Safari reconecta antes de que muera el socket viejo: si ya hay otro con la misma sesión, el iPad no se fue.
+      const otro = clientes('ipad').some(k => k !== c && k.sesion === c.sesion);
+      if (!otro) a('salida', { t: 'ipad', m: { t: 'ipad-fuera', de: c.sesion } });
+    });
+  };
+
+  // La salida le habla a los iPads (escena 6): el aspecto de la pantalla, cuántos bichos hay, y avisos
+  // para el iPad que dibujó ("Nació: Pez").
+  const dePeces = p => {
+    if (!esObjeto(p)) return;
+    if (p.t === 'pantalla' && Number.isFinite(p.aspecto) && p.aspecto > 0.2 && p.aspecto < 8) {
+      pantallaPeces = { t: 'pantalla', aspecto: p.aspecto };
+      a('ipad', pantallaPeces);
+    } else if (p.t === 'estado') {
+      estadoPeces = { t: 'estado', organismos: Number(p.organismos) || 0 };
+      a('ipad', estadoPeces);
+    } else if (p.t === 'aviso' && typeof p.de === 'string') {
+      const borrar = Array.isArray(p.borrar) ? p.borrar.filter(x => typeof x === 'string').slice(0, 300) : undefined;
+      const aviso = JSON.stringify({ t: 'aviso', texto: String(p.texto ?? '').slice(0, 80),
+        color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#9be7ff', borrar });
+      for (const k of clientes('ipad')) if (k.sesion === p.de) enviar(k, aviso);
+    }
   };
 
   const guardar = () => {
@@ -75,11 +131,13 @@ export function crearSala({ puerto = 5190, log = console.log, cerrarOtros = fals
 
   wss.on('connection', (c, req) => {
     const url = new URL(req.url, 'http://sala');
-    c.rol = url.searchParams.get('rol') === 'salida' ? 'salida' : 'control';
-    c.id = `${c.rol === 'salida' ? 's' : 'c'}${siguienteId++}`;
+    const rol = url.searchParams.get('rol');
+    c.rol = rol === 'salida' ? 'salida' : rol === 'ipad' ? 'ipad' : 'control';
+    c.id = `${c.rol === 'salida' ? 's' : c.rol === 'ipad' ? 'i' : 'c'}${siguienteId++}`;
     c.vivo = true;
     c.on('pong', () => { c.vivo = true; });
     c.on('error', () => c.terminate());
+    if (c.rol === 'ipad') { conectarIpad(c); return; }
 
     enviar(c, { t: 'hola', id: c.id, rol: c.rol });
     enviar(c, { t: 'config', config });
@@ -89,6 +147,7 @@ export function crearSala({ puerto = 5190, log = console.log, cerrarOtros = fals
       // (una recarga de emergencia tarda segundos). Una salida abierta horas después (del ensayo a la
       // función, con el servidor andando) arranca en negro.
       if (persistente && persistente.escena !== '0' && Date.now() - persistenteHora < 5 * 60 * 1000) enviar(c, { t: 'restaurar', estado: persistente });
+      enviar(c, { t: 'ipads', n: clientes('ipad').length });
       log(`[itba] salida conectada (${c.id})`);
     } else {
       enviar(c, { t: 'red', urls: direcciones(puerto) });
@@ -136,6 +195,7 @@ export function crearSala({ puerto = 5190, log = console.log, cerrarOtros = fals
       }
 
       // Desde la salida.
+      if (m.t === 'peces') { dePeces(m.m); return; }
       if (!DESDE_SALIDA.has(m.t)) return;
       if (m.t === 'estado') {
         ultimoEstado = m;
@@ -180,7 +240,7 @@ export function crearSala({ puerto = 5190, log = console.log, cerrarOtros = fals
   const usarPuerto = p => { if (Number.isInteger(p)) puerto = p; };
 
   // Para el lanzador: ¿hay una salida conectada? (si la hay, abre sólo la botonera).
-  const resumen = () => ({ salidas: clientes('salida').length, controles: clientes('control').length });
+  const resumen = () => ({ salidas: clientes('salida').length, controles: clientes('control').length, ipads: clientes('ipad').length });
 
   return { wss, upgrade, cerrar, usarPuerto, resumen, urls: () => direcciones(puerto), config: () => config };
 }
@@ -236,6 +296,7 @@ export function salaPlugin({ puerto = 5190 } = {}) {
       console.log('\n  [itba] SALIDA (pantalla):  http://localhost:' + puerto + '/');
       console.log('  [itba] BOTONERA:          http://localhost:' + puerto + '/control.html');
       for (const u of sala.urls()) console.log('  [itba] botonera en la red: ' + u);
+      for (const u of sala.urls()) console.log('  [itba] iPad para DIBUJAR (escena 6): ' + u.replace(/control\.html$/, 'ipad.html'));
       console.log('');
     });
     server.httpServer.once('close', () => sala?.cerrar());
