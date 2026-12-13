@@ -16,8 +16,15 @@ MacBook, en Escritorio extendido) y la **botonera** en la pantalla de la Mac. Si
 corriendo y ya hay una salida abierta, abre sólo la botonera. Si no encuentra la otra pantalla, lo
 avisa en la Terminal.
 
-La primera vez, desde Terminal: `./"ABRIR ITBA.command" --preparar` (ventanas comunes) para aceptar el
-permiso de **cámara** en la salida (macOS también le pide permiso de cámara a Chrome la primera vez:
+La **salida abre en su propio Chrome** (perfil `ITBA-Salida-Chrome`), separado del de la botonera y la
+llamada: cuando la botonera captura la pestaña de la llamada, Chrome le pone la barra «Compartiendo… ·
+Dejar de compartir» a todas las ventanas de su mismo Chrome, y así nunca le llega a la pantalla del
+show. Ese perfil arranca con la cámara, el micrófono y el MIDI ya permitidos para la salida (nadie
+tiene que aceptar carteles en el proyector). La llamada (VDO.Ninja o Meet) va en una ventana del Chrome
+de la **botonera** (⌘N desde la botonera).
+
+La primera vez, desde Terminal: `./"ABRIR ITBA.command" --preparar` (ventanas comunes) para aceptar lo
+que pida macOS (macOS también le pide permiso de cámara a Chrome la primera vez:
 Ajustes del Sistema › Privacidad y seguridad › Cámara). Para capturar la llamada, macOS además pide
 permiso de **Grabación de pantalla** para Chrome (Ajustes del Sistema › Privacidad y seguridad ›
 Grabación de pantalla y audio del sistema) y hay que reabrir Chrome. El permiso de **MIDI** se da

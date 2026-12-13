@@ -15,6 +15,10 @@ URL="http://localhost:5190"
 CHROME="${CHROME_PATH:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 # Perfil propio: los permisos (cámara, captura) y lo guardado quedan separados del show y de la muestra.
 PERFIL="$HOME/Library/Application Support/ITBA-Show-Chrome"
+# La SALIDA va en OTRO Chrome (otro perfil): cuando la botonera captura la pestaña de la llamada, Chrome
+# le pone la barra «Compartiendo … · Dejar de compartir» a TODAS las ventanas de su mismo Chrome, y en
+# la pantalla del show esa barra no puede aparecer. En un Chrome aparte no llega nunca.
+PERFIL_SALIDA="$HOME/Library/Application Support/ITBA-Salida-Chrome"
 PREPARAR=0
 [ "${1:-}" = "--preparar" ] && PREPARAR=1
 
@@ -92,34 +96,57 @@ salida;
 JXA
 }
 
-OPCIONES=(
-  "--user-data-dir=$PERFIL" --no-first-run --no-default-browser-check
+COMUNES=(
+  --no-first-run --no-default-browser-check
   # El audio de la salida arranca sin que nadie haga click en ella (está en el proyector).
   --autoplay-policy=no-user-gesture-required
   # Que Chrome no frene la salida ni la botonera aunque queden tapadas.
   --disable-backgrounding-occluded-windows --disable-renderer-backgrounding
   --disable-background-timer-throttling
 )
+OPCIONES=("--user-data-dir=$PERFIL" "${COMUNES[@]}")
+OPCIONES_SALIDA=("--user-data-dir=$PERFIL_SALIDA" "${COMUNES[@]}")
+
+# Los permisos de la salida (cámara, micrófono, MIDI) quedan dados de entrada en su perfil: en pantalla
+# completa en el proyector no hay quién acepte un cartel. Sólo con ese Chrome cerrado (al cerrarse
+# reescribe el archivo).
+sembrar_permisos() {
+  pgrep -f -- "--user-data-dir=$PERFIL_SALIDA" >/dev/null 2>&1 && return 0
+  PERFIL_SALIDA="$PERFIL_SALIDA" ORIGEN="$URL" node -e '
+    const fs = require("fs"), path = require("path");
+    const dir = path.join(process.env.PERFIL_SALIDA, "Default"), f = path.join(dir, "Preferences");
+    fs.mkdirSync(dir, { recursive: true });
+    let p = {};
+    try { p = JSON.parse(fs.readFileSync(f, "utf8")); } catch {}
+    const ex = (((p.profile ??= {}).content_settings ??= {}).exceptions ??= {});
+    const clave = process.env.ORIGEN + ",*";
+    for (const k of ["media_stream_camera", "media_stream_mic", "midi", "midi_sysex"]) (ex[k] ??= {})[clave] = { last_modified: "13441668242919664", setting: 1 };
+    fs.writeFileSync(f, JSON.stringify(p));
+  ' || echo "[ATENCIÓN] No pude dejar dados los permisos de la salida (cámara, MIDI): si la salida los pide, aceptalos."
+}
 
 read -r POS_X POS_Y ANCHO_P ALTO_P MAC_X MAC_Y <<<"$(detectar_proyector)"
 if [ "$SOLO_BOTONERA" = 1 ]; then
   :
 elif [ "$PREPARAR" = 0 ] && [[ "${POS_X:-}" =~ ^-?[0-9]+$ ]] && [ "${ITBA_PANTALLA:-1}" != 0 ]; then
-  echo "Salida a pantalla completa en el proyector (esquina $POS_X,${POS_Y:-0})."
-  "$CHROME" "${OPCIONES[@]}" "--app=$URL/?limpio" "--window-position=$POS_X,${POS_Y:-0}" \
+  echo "Salida a pantalla completa en el proyector (esquina $POS_X,${POS_Y:-0}), en su propio Chrome."
+  sembrar_permisos
+  "$CHROME" "${OPCIONES_SALIDA[@]}" "--app=$URL/?limpio" "--window-position=$POS_X,${POS_Y:-0}" \
     "--window-size=${ANCHO_P:-1920},${ALTO_P:-1080}" --start-fullscreen >/dev/null 2>&1 &
 else
   if [ "$PREPARAR" = 1 ]; then
-    echo "Modo preparación: aceptá el permiso de CÁMARA en la ventana de la salida."
-    echo "Para MIDI: en la botonera, panel AUDIO › BUSCAR MIDI, y aceptá el permiso."
+    echo "Modo preparación: la salida en una ventana común (su Chrome ya tiene dados cámara y MIDI)."
+    echo "Si macOS pregunta por la cámara o la grabación de pantalla, aceptá."
   else
     echo "[ATENCIÓN] No detecté un proyector en Escritorio extendido: la salida se abre en ESTA pantalla."
     echo "           Activá Escritorio extendido (no Duplicar) y volvé a abrir el lanzador, o tocá F en la salida."
   fi
-  "$CHROME" "${OPCIONES[@]}" --new-window "$URL/" >/dev/null 2>&1 &
+  sembrar_permisos
+  "$CHROME" "${OPCIONES_SALIDA[@]}" --new-window "$URL/" >/dev/null 2>&1 &
 fi
 sleep 2
-# La botonera, en la pantalla de la Mac, en el mismo Chrome (misma sesión y permisos).
+# La botonera, en la pantalla de la Mac, en el Chrome de siempre (ahí también va la llamada: VDO.Ninja o
+# Meet, en otra ventana de ESTE Chrome, para poder capturarla).
 "$CHROME" "${OPCIONES[@]}" "--app=$URL/control.html" "--window-position=${MAC_X:-40},${MAC_Y:-40}" --window-size=1440,900 >/dev/null 2>&1 &
 
 if [ -n "$SERVIDOR" ]; then
