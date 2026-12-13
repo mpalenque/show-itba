@@ -57,6 +57,13 @@ export class Show {
     this.render = render; this.audio = audio; this.esc = esc;
     this.llamada = llamada; this.manos = manos; this.enlace = enlace; this.midi = midi;
     this.peces = peces;            // escena 6: los dibujos del iPad (Peces.js), su propio canvas encima
+    // Con más de una salida abierta (la del show y un monitor) la sala elige una PRINCIPAL: la que suena,
+    // ve la cámara, busca las manos y le habla a la botonera. Los monitores muestran lo mismo con lo que
+    // ve la principal (main.js les cambia esc por un EscenarioRemoto). duenoMidi: esta salida es la que
+    // lee el controlador MIDI (la principal si tiene MIDI; si no —p. ej. Safari—, otra que sí).
+    this.principal = true;
+    this.duenoMidi = true;
+    this.monitores = 0;            // cuántas otras salidas hay (la principal les manda lo que ve)
     this.cfg = config;
     this.t = 0;
     this.escena = '0';
@@ -519,7 +526,7 @@ export class Show {
     }
     // Las manos se buscan sólo cuando sirven (4, el ring, la llamada abierta —también en 5—, o en negro
     // para probar antes de empezar): MediaPipe comparte la GPU con YOLO y el render.
-    if (video && (this.escena === '4' || this.escena === '0' || this.ringOn || this.llamadaAbierta)) {
+    if (this.principal && video && (this.escena === '4' || this.escena === '0' || this.ringOn || this.llamadaAbierta)) {
       this.manos.procesar?.(video, performance.now());
     }
     if (this.llamadaAbierta && video) this.abre.a(1, 1.4);
@@ -615,6 +622,7 @@ export class Show {
   setControles(n) { this.controles = n; }
 
   evento(tipo, texto, extra = {}) {
+    if (!this.principal && !(tipo === 'midi' && this.duenoMidi)) return;
     // El mismo aviso (p. ej. un deslizador fuera de la escena 2, ~10 por segundo) como mucho cada 2 s.
     // Los golpes no se limitan: hacen destellar los pads.
     if (tipo === 'aviso') {
@@ -649,11 +657,14 @@ export class Show {
   }
 
   _publicar() {
+    // Un monitor no publica nada (la botonera escucha a la principal) y se ahorra las miniaturas.
+    if (!this.principal) return;
     const t = this.t;
     const m = this.marcas;
     if (t - m.estado >= 0.1) { m.estado = t; this.enlace?.enviar(this.estado()); }
+    // Lo que ve la cámara también les sirve a los monitores (la sala se lo reenvía).
+    if ((this.controles > 0 || this.monitores > 0) && t - m.vision >= 1 / 30) { m.vision = t; this.enlace?.enviar(this.vision()); }
     if (this.controles <= 0) return;
-    if (t - m.vision >= 1 / 30) { m.vision = t; this.enlace?.enviar(this.vision()); }
     if (t - m.mini >= 1 / 15) {
       m.mini = t;
       const img = this.esc.miniatura?.(320);
@@ -717,6 +728,8 @@ export class Show {
         id: p.id, caja: caja(p.caja ?? { x0: 0, y0: 0, x1: 0, y1: 0 }), kp: null,
         xPantalla: r3(cfgNum(p.xPantalla, 0)), enAire: !!p.enAire, elevacion: r3(cfgNum(p.elevacion, 0)),
         territorio: this.terr.de(p.id),
+        // Para los monitores (EscenarioRemoto): lo que usan los territorios.
+        vx: r3(cfgNum(p.vx, 0)), edad: r3(cfgNum(p.edad, 99)), perdida: r3(cfgNum(p.perdida, 0)),
       })),
       manos: (this.manos.manos ?? []).map(h => ({ x: r3(h.x), y: r3(h.y) })),
     };

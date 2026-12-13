@@ -10,6 +10,7 @@
 //   audio.interferencia(n)                 0..1, cada cuadro
 //   audio.apagar(true | false)             apagón (todo a 0 en 15 ms) / vuelve (0.3 s)
 //   audio.peces.actualizar(lectura, dt)    la música de los peces (escena 6), cada cuadro: MusicaPeces.js
+//   audio.silenciar(true | false)          una salida MONITOR (hay otra principal): todo mudo y sin MIDI
 //   audio.golpe('bombo', 0.8) · audio.sonajero(0.3) · audio.ring(true)
 //   audio.sonido                           lo que se está mandando a cada ambiente (medidores)
 //
@@ -111,6 +112,7 @@ export class AudioMotor {
     this._despertar = () => this._intentarReanudar(true);
     this._alCambiarDispositivos = null;
     this._apagado = false;
+    this._silencio = false;
     this._apagonPendiente = false;
     this._rampaApagon = { t0: 0, a0: 1, t1: 0, a1: 1 };   // en raíz (dos ganancias en cascada)
     this.grave = new Grave();
@@ -278,7 +280,7 @@ export class AudioMotor {
       const fallas = Object.entries(t.errores);
       if (fallas.length) this._ponerError('texturas', `No pude sintetizar ${fallas.map(([k, e]) => `${k} (${mensaje(e)})`).join(', ')}`);
     }).catch(e => this._ponerError('texturas', `No pude sintetizar los ambientes: ${mensaje(e)}`));
-    await Promise.all([golpes, ambientes]);
+    await Promise.all([golpes, ambientes, this.peces.listo]);
 
     if (archivos) await this._cargarArchivos();
   }
@@ -358,7 +360,19 @@ export class AudioMotor {
     }
   }
 
-  _nivelMaster() { return this._a.master; }
+  _nivelMaster() { return this._silencio ? 0 : this._a.master; }
+
+  // Salida MONITOR (otra salida es la principal y es la que suena): el master a 0 y sin notas MIDI. Se
+  // puede llamar antes de iniciar() (se recuerda) y se deshace si este monitor pasa a ser la principal.
+  silenciar(on) {
+    try {
+      const s = !!on;
+      if (s === this._silencio) return;
+      this._silencio = s;
+      if (this.ctx && this._master) rampa(this._master.gain, this._nivelMaster(), 0.15, this.ctx);
+    } catch (e) { this._ponerError('silencio', `No pude silenciar: ${mensaje(e)}`); }
+  }
+  get silenciado() { return this._silencio; }
 
   _aplicarConfig(inicial) {
     const ctx = this.ctx;
@@ -541,7 +555,7 @@ export class AudioMotor {
   golpe(tipo, fuerza = 1) {
     try {
       if (!TIPOS.includes(tipo)) return;
-      if (this._apagado) return;                               // apagón: ni sonido ni MIDI
+      if (this._apagado || this._silencio) return;             // apagón o monitor: ni sonido ni MIDI
       const f = limitar(num(fuerza, 1), 0, 1);
       this._golpeMidi(tipo, f);
       const ctx = this.ctx;

@@ -222,7 +222,10 @@ export function cabecera(ctx) {
     P.servidor.set(S.conectado ? 'ok' : 'error', S.conectado ? '' : 'SIN CONEXIÓN', S.conectado ? `conectada como ${S.id ?? '?'}` : 'reintentando…');
     if (!S.conectado) P.salida.set('apagado', '?', 'sin servidor no se sabe');
     else if (!S.salida.viva) P.salida.set('error', 'NO ESTÁ', 'no hay ninguna salida conectada');
-    else if (S.salida.n > 1) P.salida.set('alerta', `${S.salida.n} ABIERTAS`, 'hay más de una salida conectada');
+    // Varias salidas (la del show y monitores): una principal suena y ve la cámara; los monitores
+    // muestran lo mismo, mudos (ver server/sala.mjs).
+    else if (S.salida.n > 1) P.salida.set(e ? 'ok' : 'alerta', e ? `+${S.salida.n - 1} MONITOR` : 'MUDA',
+      `${S.salida.n} salidas: una principal (suena, ve la cámara, lee el MIDI) y ${S.salida.n - 1} monitor${S.salida.n > 2 ? 'es' : ''} (muestran lo mismo, mudos)`);
     else P.salida.set(e ? 'ok' : 'alerta', e ? '' : 'MUDA', e ? 'conectada' : 'conectada pero no manda estado');
 
     // Audio
@@ -278,7 +281,6 @@ export function cabecera(ctx) {
         : `Abrí ${urlSalida} en el Chrome de la pantalla.`]);
     }
     else {
-      if (S.salida.n > 1) lista.push(['alerta', `HAY ${S.salida.n} SALIDAS ABIERTAS`, 'Responden y suenan todas: cerrá las que sobran.']);
       if (!e) lista.push(['alerta', 'LA SALIDA NO MANDA ESTADO', `Hace ${Math.round((ahora() - S.estadoT) / 1000) || '?'} s. ¿Quedó en segundo plano o se colgó? Probá RECARGAR SALIDA (panel Sistema).`]);
       else if (est === 'suspended') {
         lista.push(['error', 'AUDIO BLOQUEADO: hacé click en la ventana de la salida', SIN_SERVIDOR

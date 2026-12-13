@@ -133,6 +133,20 @@ sesión). Sala → iPad: `pantalla`, `estado`, `salida {viva}`, `aviso`, `pong`.
 
 ## Protocolo (WebSocket `/ws?rol=salida|control|ipad`)
 
+**Varias salidas** (`/ws?rol=salida&monitor=1` para un monitor). La sala elige la PRINCIPAL (la primera
+conectada sin `monitor`; si no hay, el monitor más viejo) y el DUEÑO DEL MIDI (la principal si su
+`capacidad` dice `midi: true`; si no, la primera que sí), y se lo dice a cada salida con
+`{ t:'rol', principal, midi, n }` cada vez que cambia. Sólo la principal le habla a las botoneras
+(estado, vision, miniaturas, eventos, dispositivos) y a los iPads (peces); si el MIDI lo lee otra, el
+`estado.midi` que ven las botoneras es el de ésa (`otraSalida`). La principal: suena, abre la cámara,
+busca las manos; su `vision` (con vx, edad, perdida por persona) les llega a los monitores como
+`{ t:'espejo', m }`, y también sus saltos y golpes de mano (`espejo { m: { t:'salto', ev } | { t:'golpe-mano', g } }`).
+Un monitor: `audio.silenciar(true)` (master 0, sin MIDI de salida), sin cámara (`show.esc` =
+`EscenarioRemoto`), sin manos, no publica. El dueño del MIDI aplica lo que manda el controlador y lo
+pasa con `{ t:'midi-comando', m: { t:'escena', id } | { t:'accion', a:'altura', v } }` → la sala lo
+reenvía a las demás salidas. La llamada capturada (`rtc`) llega a todas (el EmisorRTC tiene una
+conexión por salida). Cada salida manda `{ t:'capacidad', midi, midiEstado }` al conectar y al cambiar.
+
 Lo implementa `server/sala.mjs` (sin cambios en v3) y, sin servidor, `src/comun/SalaLocal.js`. Todo
 mensaje es JSON `{ t: '<tipo>', ... }`. La sala le pone `de: <id del cliente>` a lo que reenvía.
 
@@ -644,6 +658,7 @@ temporal: no tocan `config.local.json`. Capturas e informes en `capturas/` (no v
 | Visión integrada con la salida (escena 3) | `node tools/escenario-salida.mjs` | 5214 (`PUERTO=`) |
 | Llamada (manos, fuentes, WebRTC, salida) | `node tools/llamada-probar.mjs [manos\|fuentes\|rtc\|salida\|banco]` | 5198 (`ITBA_PUERTO=`, o `ITBA_URL=`) |
 | Escena 6 · dibujo (salida real + página real del iPad + iPad falso que dibuja un pez + botonera simulada; también la música en vivo: lápiz, nacimiento, medusa, nivel real, se calla y se duerme fuera de la 6) | `node tools/dibujo-prueba.mjs` (capturas en `capturas/dibujo/`) | 5250 (`PUERTO=`) |
+| Varias salidas (principal + monitor: roles, sonido, cámara, personas y territorios en espejo, saltos, la llamada en las dos, MIDI de una sola salida —también si la principal no tiene, como Safari—, iPad sin avisos repetidos, el monitor toma el lugar de la principal y lo devuelve) | `node tools/dos-salidas-prueba.mjs` (capturas en `capturas/dos-salidas/`) | 5253 (`PUERTO=`) |
 | Música de los peces (motor completo offline: el mar guionado de 76 s, estéreo, multitud de 80 bichos; WAV para escuchar en `capturas/musica-peces/`) | `node tools/musica-peces-prueba.mjs` | 5214 (`ITBA_AUDIO_PUERTO=`) |
 | Punta a punta v3 (`npm run probar`): la escaleta entera con la cámara falsa `cruce.y4m` y MIDI simulado, la zona ignorada con `pantalla.y4m` y el sitio de GitHub Pages | `node tools/probar.mjs [--solo escaleta\|pantalla\|pages]` (capturas e `informe.json` en `capturas/e2e-v3/`) | 5240 y 5241 (`PUERTO=`, `PUERTO_PAGES=`) |
 

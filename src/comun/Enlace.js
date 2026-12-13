@@ -7,10 +7,12 @@ import { SocketLocal } from './SalaLocal.js';
 // Sin servidor (GitHub Pages, ver modo.js) la sala corre en el navegador (SalaLocal.js): mismo trato.
 //
 //   const enlace = new Enlace({ rol: 'salida' | 'control', alMensaje: m => {}, alConectar: () => {} });
+//   new Enlace({ rol: 'salida', params: { monitor: '1' } })   parámetros extra para la sala (una salida monitor)
 //   enlace.conectar();  enlace.enviar({ t: '...' }) → true si salió;  enlace.conectado;  enlace.id
 export class Enlace {
-  constructor({ rol, alMensaje, alConectar, alCaer } = {}) {
+  constructor({ rol, alMensaje, alConectar, alCaer, params = null } = {}) {
     this.rol = rol;
+    this.params = params && typeof params === 'object' ? params : {};
     this.alMensaje = alMensaje;
     this.alConectar = alConectar;
     this.alCaer = alCaer;
@@ -35,7 +37,8 @@ export class Enlace {
     if (SIN_SERVIDOR) ws = new SocketLocal(this.rol);
     else {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-      ws = new WebSocket(`${proto}://${location.host}/ws?rol=${encodeURIComponent(this.rol)}`);
+      const extra = Object.entries(this.params).map(([k, v]) => `&${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('');
+      ws = new WebSocket(`${proto}://${location.host}/ws?rol=${encodeURIComponent(this.rol)}${extra}`);
     }
     this.ws = ws;
     ws.onopen = () => {

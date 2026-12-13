@@ -66,6 +66,28 @@ SIMPLE / COMPLETA (arriba a la derecha, o la tecla **V**) cambia de una a la otr
 Con eso un solo iPad alcanza para la botonera y el dibujo. Si se quiere un iPad aparte sólo para
 dibujar, sigue estando `ipad.html` (ver [Escena 6](#escena-6--dibujo-los-peces-del-ipad)).
 
+### Dos salidas a la vez (la del show y un monitor)
+
+Se pueden tener varias salidas abiertas, en Chrome o en Safari, y andan todas a la vez. Una es la
+**principal**: es la que suena, abre la cámara del escenario, busca la mano de la llamada y le habla a la
+botonera y a los iPads. Las otras son **monitores**: muestran lo mismo, mudos, con lo que ve la cámara de
+la principal (mismas personas, mismos territorios, mismos saltos), y **la llamada capturada les llega a
+todas**. La botonera lo muestra en la pastilla SALIDA (`+1 MONITOR`).
+
+- La principal es la primera que se abrió. Para que una sea monitor sí o sí, abrila con `?monitor`:
+  **`http://localhost:5190/?monitor`** (desde otra compu de la red: `http://<ip-de-la-mac>:5190/?monitor`).
+- Si la principal se cierra, un monitor toma su lugar solo (empieza a sonar y abre la cámara); si
+  después se abre una salida normal, vuelve a ser ella la principal.
+- El **MIDI** lo lee una sola salida: la principal si puede; si no (Safari no tiene MIDI), una de
+  Chrome que esté abierta (por ejemplo el monitor), y lo que manda el controlador llega a todas.
+
+**La salida del show en Safari** (`http://localhost:5190/?limpio`, pantalla completa con ⌃⌘F): anda,
+con tres cosas a tener en cuenta. Safari no tiene MIDI, así que para el fader y los botones del
+controlador tiene que haber otra salida abierta en Chrome (el monitor sirve). El sonido arranca con un
+clic en la ventana de Safari (hasta entonces la botonera dice AUDIO BLOQUEADO). Y suena por la salida de
+audio de macOS (Safari no deja elegirla desde la página). Igual no hace falta Safari para sacarse la
+barra de "Compartiendo": la salida que abre `ABRIR ITBA.command` ya va en su propio Chrome, sin esa barra.
+
 | Puerto | Qué |
 |---|---|
 | **5190** | Salida, botonera y la "sala" (WebSocket `/ws`) en el mismo servidor |

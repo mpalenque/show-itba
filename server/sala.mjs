@@ -14,8 +14,14 @@ import { CONFIG_DEFECTO, IDS_ESCENA, esObjeto, mezclar, normalizar } from '../sr
 //   salida → sala → botoneras  : estado (10 Hz), vision, miniatura, miniatura-llamada, evento,
 //                                dispositivos, rtc
 //   sala → todos               : hola { id }, config { config } (la configuración completa)
-//   sala → salida              : controles { n }, restaurar { estado } (al reconectar)
-//   sala → botoneras           : salida { viva }, archivos { elementos, audio }, red { urls }
+//   sala → salida              : controles { n }, restaurar { estado } (al reconectar),
+//                                rol { principal, midi, n } (con varias salidas, ver crearSala)
+//   sala → botoneras           : salida { viva, n, monitores }, archivos { elementos, audio }, red { urls }
+//   salida → sala              : capacidad { midi, midiEstado } (si puede leer el controlador MIDI),
+//                                midi-comando { m } (lo que mandó el MIDI → a las otras salidas),
+//                                espejo { m } (principal → monitores: saltos, golpes de mano; su
+//                                'vision' también les llega como espejo)
+// Con varias salidas abiertas, sólo la PRINCIPAL le habla a la botonera y a los iPads.
 //
 // La CONFIGURACIÓN la guarda la sala en config.local.json: la botonera manda { t:'config', cambios }
 // (un objeto parcial), la sala lo mezcla, lo guarda y reparte la configuración completa a todos.
@@ -58,10 +64,40 @@ export function crearSala({ puerto = 5190, log = console.log, cerrarOtros = fals
     }
   };
   const aTodos = m => { a('salida', m); a('control', m); };
+
+  // VARIAS SALIDAS (la del show y uno o más monitores, en Chrome o Safari). La PRINCIPAL es la primera
+  // que se conectó sin ?monitor (si sólo hay monitores, el más viejo): es la que suena, ve la cámara y
+  // le habla a la botonera y a los iPads; a los monitores se les reenvía lo que ve ('espejo'). El MIDI
+  // lo lee UNA: la principal si tiene; si no (Safari no tiene MIDI), la primera que sí. Cada salida
+  // se entera de su rol con { t:'rol', principal, midi, n } (y de nuevo cuando cambia: si la principal
+  // se cierra, la siguiente toma su lugar).
+  let ultimoPrincipal = null;
+  const salidasEnOrden = () => clientes('salida').sort((x, y) => x.orden - y.orden);
+  const principal = () => { const s = salidasEnOrden(); return s.find(c => !c.monitor) ?? s[0] ?? null; };
+  const duenoMidi = () => { const P = principal(); return P?.midi ? P : (salidasEnOrden().find(c => c.midi) ?? P); };
+  const publicarRoles = () => {
+    const s = salidasEnOrden(), P = principal(), M = duenoMidi();
+    for (const c of s) {
+      const rol = { t: 'rol', principal: c === P, midi: c === M, n: s.length };
+      const firma = JSON.stringify(rol);
+      if (c.rolFirma !== firma) { c.rolFirma = firma; enviar(c, rol); }
+    }
+    if (P !== ultimoPrincipal) {
+      if (P && ultimoPrincipal) log(`[itba] la salida principal ahora es ${P.id}${P.monitor ? ' (era monitor)' : ''}`);
+      ultimoPrincipal = P;
+    }
+  };
+  const aOtrasSalidas = (c, mensaje) => {
+    const texto = typeof mensaje === 'string' ? mensaje : JSON.stringify(mensaje);
+    for (const k of clientes('salida')) if (k !== c) enviar(k, texto);
+  };
+
   const publicarPresencia = () => {
+    const n = clientes('salida').length;
     a('salida', { t: 'controles', n: clientes('control').length });
-    a('control', { t: 'salida', viva: clientes('salida').length > 0, n: clientes('salida').length });
-    a('ipad', { t: 'salida', viva: clientes('salida').length > 0 });
+    a('control', { t: 'salida', viva: n > 0, n, monitores: Math.max(0, n - 1) });
+    a('ipad', { t: 'salida', viva: n > 0 });
+    publicarRoles();
   };
   // Escena 6 (dibujo): lo último que dijo la salida para los iPads (un iPad que entra lo recibe ya).
   let pantallaPeces = { t: 'pantalla', aspecto: 16 / 9 };
@@ -133,7 +169,11 @@ export function crearSala({ puerto = 5190, log = console.log, cerrarOtros = fals
     const url = new URL(req.url, 'http://sala');
     const rol = url.searchParams.get('rol');
     c.rol = rol === 'salida' ? 'salida' : rol === 'ipad' ? 'ipad' : 'control';
+    c.orden = siguienteId;
     c.id = `${c.rol === 'salida' ? 's' : c.rol === 'ipad' ? 'i' : 'c'}${siguienteId++}`;
+    c.monitor = c.rol === 'salida' && url.searchParams.get('monitor') === '1';
+    c.midi = false;                // si esta salida puede leer el controlador MIDI (lo dice con 'capacidad')
+    c.midiEstado = null;
     c.vivo = true;
     c.on('pong', () => { c.vivo = true; });
     c.on('error', () => c.terminate());
@@ -148,7 +188,7 @@ export function crearSala({ puerto = 5190, log = console.log, cerrarOtros = fals
       // función, con el servidor andando) arranca en negro.
       if (persistente && persistente.escena !== '0' && Date.now() - persistenteHora < 5 * 60 * 1000) enviar(c, { t: 'restaurar', estado: persistente });
       enviar(c, { t: 'ipads', n: clientes('ipad').length });
-      log(`[itba] salida conectada (${c.id})`);
+      log(`[itba] salida conectada (${c.id}${c.monitor ? ', monitor' : ''})`);
     } else {
       enviar(c, { t: 'red', urls: direcciones(puerto) });
       enviar(c, archivos());
@@ -195,17 +235,49 @@ export function crearSala({ puerto = 5190, log = console.log, cerrarOtros = fals
       }
 
       // Desde la salida.
+      if (m.t === 'capacidad') {
+        c.midi = m.midi === true;
+        c.midiEstado = esObjeto(m.midiEstado) ? m.midiEstado : null;
+        publicarRoles();
+        return;
+      }
+      const P = principal();
+      // Lo que mandó el controlador MIDI (lo aplicó la salida que lo lee): a las demás salidas.
+      if (m.t === 'midi-comando') {
+        const cmd = m.m;
+        if (c !== duenoMidi() || !esObjeto(cmd)) return;
+        const vale = (cmd.t === 'escena' && IDS_ESCENA.includes(cmd.id)) || (cmd.t === 'accion' && cmd.a === 'altura');
+        if (!vale) return;
+        if (cmd.t === 'escena') log(`[itba] escena ${cmd.id} (MIDI)`);
+        aOtrasSalidas(c, { ...cmd, de: c.id });
+        return;
+      }
+      // De la principal a los monitores: saltos y golpes de mano (lo que ve la cámara va abajo).
+      if (m.t === 'espejo') {
+        if (c === P && esObjeto(m.m)) aOtrasSalidas(c, { t: 'espejo', m: m.m });
+        return;
+      }
+      if (c !== P) {
+        // Un monitor no le habla a la botonera ni a los iPads; sólo si es el que lee el MIDI le pasa
+        // sus mensajes (para el monitor MIDI y APRENDER).
+        if (m.t === 'evento' && m.tipo === 'midi' && c === duenoMidi()) a('control', m);
+        return;
+      }
       if (m.t === 'peces') { dePeces(m.m); return; }
       if (!DESDE_SALIDA.has(m.t)) return;
       if (m.t === 'estado') {
+        // Si el MIDI lo lee otra salida (la principal no tiene: Safari), la botonera ve el de ésa.
+        const M = duenoMidi();
+        if (M && M !== c && M.midiEstado) m = { ...m, midi: { ...(esObjeto(m.midi) ? m.midi : {}), ...M.midiEstado, otraSalida: M.id } };
         ultimoEstado = m;
         if (esObjeto(m.persistente)) { persistente = m.persistente; persistenteHora = Date.now(); }
       } else if (m.t === 'dispositivos') dispositivos = m;
+      else if (m.t === 'vision' && clientes('salida').length > 1) aOtrasSalidas(c, { t: 'espejo', m });
       a('control', m);
     });
 
     c.on('close', () => {
-      if (c.rol === 'salida') log(`[itba] salida desconectada (${c.id})`);
+      if (c.rol === 'salida') log(`[itba] salida desconectada (${c.id}${c.monitor ? ', monitor' : ''})`);
       publicarPresencia();
     });
   });
@@ -240,7 +312,7 @@ export function crearSala({ puerto = 5190, log = console.log, cerrarOtros = fals
   const usarPuerto = p => { if (Number.isInteger(p)) puerto = p; };
 
   // Para el lanzador: ¿hay una salida conectada? (si la hay, abre sólo la botonera).
-  const resumen = () => ({ salidas: clientes('salida').length, controles: clientes('control').length, ipads: clientes('ipad').length });
+  const resumen = () => ({ salidas: clientes('salida').length, controles: clientes('control').length, ipads: clientes('ipad').length, principal: principal()?.id ?? null, midi: duenoMidi()?.id ?? null });
 
   return { wss, upgrade, cerrar, usarPuerto, resumen, urls: () => direcciones(puerto), config: () => config };
 }

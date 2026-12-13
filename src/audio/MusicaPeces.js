@@ -30,7 +30,7 @@
 // al terminar y hay tope de voces y de notas por segundo (un cardumen de 20 no hace 20 veces más
 // ruido: cada especie se reparte el lugar). Fuera de la escena 6 (nivel 0 un rato) se apaga todo:
 // no cuesta nada.
-import { limitar, num, rampa } from './utiles.js';
+import { limitar, num, rampa, repartidor } from './utiles.js';
 
 const mtof = m => 440 * 2 ** ((m - 69) / 12);
 const azar = (a, b) => a + Math.random() * (b - a);
@@ -126,8 +126,9 @@ export class MusicaPeces {
     this._hp.connect(this._lp).connect(this._salida);
     this._seco = new GainNode(ctx, { gain: 1 });
     this._seco.connect(this._hp);
-    // Reverb: respuesta sintetizada (4.5 s, cola que se oscurece).
-    this._rev = new ConvolverNode(ctx, { buffer: respuestaReverb(ctx, 4.6), disableNormalization: false });
+    // Reverb: respuesta sintetizada (4.6 s, cola que se oscurece). Se arma aparte, en tramos que ceden
+    // el hilo (ver _preparar): armarla de un saque al arrancar trababa un cuadro de la salida.
+    this._rev = new ConvolverNode(ctx, { disableNormalization: false });
     this._revSal = new GainNode(ctx, { gain: 0.55 });
     this._rev.connect(this._revSal).connect(this._hp);
     // Eco oscuro realimentado (que también va a la reverb).
@@ -148,7 +149,14 @@ export class MusicaPeces {
       if (r) b.connect(new GainNode(ctx, { gain: r })).connect(this._rev);
       this._bus[k] = b;
     }
-    this._ruido = bufferRuido(ctx, 3);
+    this._ruido = null;
+    this.listo = this._preparar().catch(e => { this._error = `música de los peces: ${e?.message ?? e}`; });
+  }
+
+  async _preparar() {
+    const pausa = repartidor(4);
+    this._ruido = await bufferRuido(this.ctx, 3, pausa);
+    this._rev.buffer = await respuestaReverb(this.ctx, 4.6, pausa);
   }
 
   _setVolumen(v, seg) {
@@ -519,10 +527,12 @@ export class MusicaPeces {
         vib.connect(vg).connect(c.frequency);
         const lp = filtro('lowpass', 1500 * brillo, 0.5);
         c.connect(lp).connect(env);
-        const aire = new AudioBufferSourceNode(ctx, { buffer: this._ruido, loop: true, loopStart: azar(0, 2), loopEnd: 3 });
-        nodos.push(aire); fuentes.push(aire);
-        const bp = filtro('bandpass', f * 2, 2.5), ga = gan(0.25);
-        aire.connect(bp).connect(ga).connect(env);
+        if (this._ruido) {
+          const aire = new AudioBufferSourceNode(ctx, { buffer: this._ruido, loop: true, loopStart: azar(0, 2), loopEnd: 3 });
+          nodos.push(aire); fuentes.push(aire);
+          const bp = filtro('bandpass', f * 2, 2.5), ga = gan(0.25);
+          aire.connect(bp).connect(ga).connect(env);
+        }
         env.gain.setValueAtTime(0, t);
         env.gain.linearRampToValueAtTime(vol, t + 0.5);
         env.gain.setValueAtTime(vol, t + dur * 0.55);
@@ -707,8 +717,9 @@ export class MusicaPeces {
     const grave = new GainNode(ctx, { gain: 0.016 });
     raiz.connect(lpG); quinta.connect(gq).connect(lpG); octava.connect(go).connect(lpG);
     lpG.connect(grave).connect(g);
-    // Agua: ruido estéreo filtrado cuya banda y nivel se mueven solos (dos LFO lentos).
-    const agua = new AudioBufferSourceNode(ctx, { buffer: this._ruido, loop: true });
+    // Agua: ruido estéreo filtrado cuya banda y nivel se mueven solos (dos LFO lentos). (Sin el ruido
+    // todavía armado —la escena 6 en el primer segundo—, un buffer mudo: el grave suena igual.)
+    const agua = new AudioBufferSourceNode(ctx, { buffer: this._ruido ?? ctx.createBuffer(2, ctx.sampleRate, ctx.sampleRate), loop: true });
     const hpA = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 260, Q: 0.6 });
     const bp = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 700, Q: 0.7 });
     const ga = new GainNode(ctx, { gain: 0.028 });
@@ -748,14 +759,15 @@ function pararContinua(v) {
   v.fuentes[0].onended = () => { for (const n of v.nodos) { try { n.disconnect(); } catch { /* nada */ } } };
 }
 
-// Ruido estéreo "rosado-marrón" (un polo) para el agua y el aire del soplo.
-function bufferRuido(ctx, seg) {
+// Ruido estéreo "rosado-marrón" (un polo) para el agua y el aire del soplo. `pausa` cede el hilo.
+async function bufferRuido(ctx, seg, pausa) {
   const n = Math.round(seg * ctx.sampleRate);
   const b = ctx.createBuffer(2, n, ctx.sampleRate);
   for (let c = 0; c < 2; c++) {
     const d = b.getChannelData(c);
     let y = 0, p = 0;
     for (let i = 0; i < n; i++) {
+      if ((i & 4095) === 0) await pausa();
       const w = Math.random() * 2 - 1;
       y = 0.97 * y + 0.03 * w * 6;
       p = 0.5 * p + 0.5 * w;
@@ -772,7 +784,7 @@ function bufferRuido(ctx, seg) {
 }
 
 // Respuesta de la reverb: ruido estéreo que decae (T60 ≈ seg·0.85) y se oscurece con el tiempo.
-function respuestaReverb(ctx, seg) {
+async function respuestaReverb(ctx, seg, pausa) {
   const sr = ctx.sampleRate, n = Math.round(seg * sr);
   const b = ctx.createBuffer(2, n, sr);
   const t60 = seg * 0.85;
@@ -780,6 +792,7 @@ function respuestaReverb(ctx, seg) {
     const d = b.getChannelData(c);
     let y = 0;
     for (let i = 0; i < n; i++) {
+      if ((i & 4095) === 0) await pausa();
       const t = i / sr;
       const env = Math.exp((-6.9 * t) / t60) * Math.min(1, t / 0.012);
       // El filtro de un polo se cierra con el tiempo: la cola es más oscura que el principio.
