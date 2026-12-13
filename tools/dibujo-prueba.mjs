@@ -52,6 +52,14 @@ try {
   const ipads = Number(await sal.ev('itba.peces.ipads'));
   ok(ipads === 2, 'la salida cuenta 2 iPads (la página real y el falso)', ipads);
 
+  // ── La música de los peces, antes de la 6: dormida (no gasta nada) ──
+  const musAntes = JSON.parse(await sal.ev('JSON.stringify({ e: itba.audio.peces.estado, audio: itba.audio.estado })'));
+  ok(musAntes.audio === 'running' && !musAntes.e.despierto && musAntes.e.notas === 0, 'música de los peces: dormida fuera de la 6 (audio corriendo)', musAntes);
+  // Un analizador colgado de la salida de la música: cuánto suena de verdad.
+  await sal.ev(`(() => { const a = itba.audio; window.__an = new AnalyserNode(a.ctx, { fftSize: 2048 }); a.peces._salida.connect(window.__an); })()`);
+  const nivelMusica = () => sal.ev(`new Promise(r => { const an = window.__an, d = new Float32Array(an.fftSize); let s = 0, n = 0;
+    const t0 = performance.now(); const f = () => { an.getFloatTimeDomainData(d); for (const v of d) { s += v * v; n++; } if (performance.now() - t0 < 1500) setTimeout(f, 40); else r(10 * Math.log10(s / n + 1e-20)); }; f(); })`);
+
   // ── Escena 6 ──
   // Ritmo de cuadros de la salida: intervalos de requestAnimationFrame durante la entrada a la 6.
   await sal.ev(`(() => { window.__iv = []; let a = performance.now(); const f = () => { const b = performance.now(); window.__iv.push(b - a); a = b; if (window.__iv.length < 600) requestAnimationFrame(f); }; requestAnimationFrame(f); })()`);
@@ -81,6 +89,8 @@ try {
   await sleep(400);
   const vivo = JSON.parse(await sal.ev('JSON.stringify(itba.peces.estado)'));
   ok(vivo.dibujando === 1, 'mientras dibuja: la salida ve el dibujo en vivo', { trazos: n, ...vivo });
+  const musLapiz = JSON.parse(await sal.ev('JSON.stringify(itba.audio.peces.estado)'));
+  ok(musLapiz.despierto && musLapiz.eventos.lapiz >= 1, 'música: al entrar a la 6 se despierta y el lápiz suena mientras dibuja', musLapiz);
   await sal.captura(`${OUT}/1-dibujando.png`);
   ipad.send(JSON.stringify({ t: 'soltar' }));
   await sleep(2500);
@@ -89,6 +99,8 @@ try {
   const aviso = delIpad.find(m => m.t === 'aviso');
   ok(!!aviso, 'el iPad que dibujó recibe el aviso de qué nació', aviso);
   ok(delIpad.some(m => m.t === 'estado' && m.organismos >= 1), 'los iPads reciben cuántos bichos hay');
+  const musNace = JSON.parse(await sal.ev('JSON.stringify(itba.audio.peces.estado)'));
+  ok(musNace.eventos.nacer >= 1 && musNace.notas >= 4, 'música: el bicho que nace suena (arpegio)', musNace);
   await sal.captura(`${OUT}/2-nadando.png`);
 
   // ── Bichos de prueba desde la botonera ──
@@ -97,6 +109,15 @@ try {
   await sleep(6000);
   const demo = JSON.parse(await sal.ev('JSON.stringify(itba.peces.estado)'));
   ok(demo.organismos > nacio.organismos, 'los bichos de prueba de la botonera aparecen', demo);
+  const musDemo = JSON.parse(await sal.ev('JSON.stringify(itba.audio.peces.estado)'));
+  ok(musDemo.continuas >= 1 && musDemo.notas > musNace.notas, 'música: la medusa respira (voz larga) y el cardumen toca', musDemo);
+  const dbVivo = await nivelMusica();
+  ok(dbVivo > -55 && dbVivo < -6, 'música: suena de verdad en la salida (nivel RMS)', `${dbVivo.toFixed(1)} dBFS`);
+  await sal.ev(`(() => { window.__iv2 = []; let a = performance.now(); const f = () => { const b = performance.now(); window.__iv2.push(b - a); a = b; if (window.__iv2.length < 180) requestAnimationFrame(f); }; requestAnimationFrame(f); })()`);
+  await sleep(3400);
+  const iv2 = JSON.parse(await sal.ev('JSON.stringify(window.__iv2)')).slice(1);
+  const fps2 = Math.round(1000 / (iv2.reduce((a, b) => a + b, 0) / iv2.length));
+  ok(fps2 >= 55, 'con la música y los bichos nadando la salida sigue a 60', { fps: fps2, max: Math.round(Math.max(...iv2)) });
   await sal.captura(`${OUT}/3-con-prueba.png`);
 
   // ── Brillo 0 (sin resplandor) ──
@@ -111,12 +132,25 @@ try {
   await sleep(300);
   const estBot = bot.ultimo('estado');
   ok(estBot?.peces && estBot.peces.ipads === 2 && estBot.peces.lienzo === 'ok' && estBot.peces.organismos > 0, 'la botonera recibe el estado del dibujo', estBot?.peces);
+  ok(typeof estBot?.peces?.musica?.acorde === 'string' && estBot.peces.musica.despierto, 'la botonera recibe el estado de la música (acorde)', estBot?.peces?.musica);
+  // El volumen de la música desde la botonera.
+  bot.enviar({ t: 'config', cambios: { audio: { peces: 0 } } });
+  await sleep(700);
+  const dbMudo = await nivelMusica();
+  ok(dbMudo < -90, 'Música a 0 desde la botonera: silencio', `${dbMudo.toFixed(1)} dBFS`);
+  bot.enviar({ t: 'config', cambios: { audio: { peces: 0.8 } } });
 
   // ── Salir de la 6: se apaga y deja de dibujar ──
   bot.enviar({ t: 'escena', id: '0' });
   await sleep(1300);
   const fuera = JSON.parse(await sal.ev("JSON.stringify({ visible: itba.peces.visible, op: itba.peces.opacidad, vis: document.getElementById('peces').style.visibility })"));
   ok(!fuera.visible && fuera.op === 0 && fuera.vis === 'hidden', 'fuera de la 6 los peces se apagan y no se dibujan', fuera);
+  await sleep(1500);
+  const dbFuera = await nivelMusica();
+  ok(dbFuera < -90, 'fuera de la 6 la música se calla', `${dbFuera.toFixed(1)} dBFS`);
+  await sleep(4500);
+  const musFuera = JSON.parse(await sal.ev('JSON.stringify(itba.audio.peces.estado)'));
+  ok(!musFuera.despierto && musFuera.continuas === 0, 'y después de unos segundos se duerme (sin voces largas)', musFuera);
   bot.enviar({ t: 'escena', id: '6' });
   await sleep(1300);
   const vuelve = JSON.parse(await sal.ev('JSON.stringify(itba.peces.estado)'));

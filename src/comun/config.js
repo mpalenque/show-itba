@@ -142,6 +142,7 @@ export const CONFIG_DEFECTO = {
     vapor: 0.8,              // donde se mezclan (el agua apagando el fuego)
     bombo: 1.0, snare: 0.9, shaker: 0.8, ring: 0.5,
     interferencia: 0.8,      // la del final
+    peces: 0.8,              // la música de los peces (escena 6): cada bicho dibujado suena
     midiSalida: '',          // '' = sin MIDI; si no, el nombre/id de la salida (p. ej. IAC)
     midiCanal: 10,
     notas: { bombo: 36, snare: 38, shaker: 82 },

@@ -296,6 +296,7 @@ export function salaPlugin({ puerto = 5190 } = {}) {
       console.log('\n  [itba] SALIDA (pantalla):  http://localhost:' + puerto + '/');
       console.log('  [itba] BOTONERA:          http://localhost:' + puerto + '/control.html');
       for (const u of sala.urls()) console.log('  [itba] botonera en la red: ' + u);
+      for (const u of sala.urls()) console.log('  [itba] botonera SIMPLE para el iPad: ' + u.replace(/control\.html$/, 'simple.html'));
       for (const u of sala.urls()) console.log('  [itba] iPad para DIBUJAR (escena 6): ' + u.replace(/control\.html$/, 'ipad.html'));
       console.log('');
     });

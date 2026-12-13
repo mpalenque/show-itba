@@ -339,6 +339,8 @@ try {
     JSON.stringify(await p.ev(`[...document.querySelectorAll('.columna')].map(c => [...c.children].map(x => x.id.replace('panel-', '')))`)) ===
     JSON.stringify([['linea', 'saltos', 'elementos'], ['entrada', 'camara'], ['llamada', 'final', 'dibujo', 'audio', 'sistema']]));
   ok('los paneles de las escenas 1, 2 y 4 se ven sin scrollear (arriba de cada columna)', await p.ev(`['#panel-linea .fader-v', '#panel-entrada .acciones', '#panel-llamada .tres'].every(s => document.querySelector(s).getBoundingClientRect().bottom <= innerHeight)`));
+  ok('panel SISTEMA: la dirección de la botonera simple para el iPad', await p.ev(`[...document.querySelectorAll('#panel-sistema .urls-simple a')].every(a => a.href.endsWith('/simple.html')) &&
+    document.querySelectorAll('#panel-sistema .urls-simple a').length === botonera.S.red.length`));
   ok('dispositivos en los selects', await p.ev(`[...document.querySelectorAll('#panel-camara select option')].some(o => o.textContent.includes('Elgato'))`));
   ok('entradas MIDI de la salida en el select de entrada', await p.ev(`[...document.querySelectorAll('#panel-linea select option')].some(o => o.textContent === 'nanoKONTROL2')`));
   ok('7 escenas 0–6 con sus nombres', JSON.stringify(await p.ev(`[...document.querySelectorAll('.escena')].map(b => b.dataset.id + ':' + b.querySelector('.esc-nombre').textContent)`)) ===
@@ -566,7 +568,7 @@ try {
   await sleep(300);
   marcar();
   const tA = Date.now();
-  await H.arrastrar(`document.querySelector('.fader-v')`, 0.8, 0.2, { pasos: 20, ms: 30, vertical: true });
+  await H.arrastrar(`document.querySelector('#panel-linea .fader-v')`, 0.8, 0.2, { pasos: 20, ms: 30, vertical: true });
   const durA = (Date.now() - tA) / 1000;
   await sleep(300);
   const alturas = nuevos(x => x.t === 'accion' && x.a === 'altura');
@@ -576,7 +578,7 @@ try {
   ok('fader ALTURA → {a:"altura", v} a ritmo de cuadro (> 10/s, ≤ ~60/s), último ≈ 0.8', alturas.length >= 15 && alturas.length <= Math.ceil(durA * 62) + 3 && Math.abs(ultAlt - 0.8) < 0.02,
     `${alturas.length} envíos en ${durA.toFixed(2)} s, último ${ultAlt}`);
   await sleep(900);
-  ok('el fader muestra la altura que devuelve la salida', Math.abs((await p.ev(`Number(document.querySelector('.fader-v').getAttribute('aria-valuenow'))`)) - falsa.est.horizontal.altura) < 0.005);
+  ok('el fader muestra la altura que devuelve la salida', Math.abs((await p.ev(`Number(document.querySelector('#panel-linea .fader-v').getAttribute('aria-valuenow'))`)) - falsa.est.horizontal.altura) < 0.005);
   ok('el panel LÍNEA se resalta en la escena 1', await p.ev(`document.querySelector('#panel-linea').classList.contains('activo')`));
   // El fader MIDI con la config en AUTO fuerza la línea a manual en la salida sin tocar la config: AUTO
   // tiene que soltarla aunque la config ya diga 'auto'.
@@ -967,6 +969,15 @@ try {
       x.querySelector('.esc-tecla').getBoundingClientRect().height === 0; }); })()`));
   ok('vista simple: entra entera en la pantalla (sin scroll)', await p.ev(`document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= document.documentElement.clientWidth`),
     String(await p.ev('document.documentElement.scrollHeight')));
+  ok('vista simple: el fader de la línea (intro) con su tono', await p.ev(visible('.simple-linea .fader-v')) &&
+    /Hz · /.test(await p.ev(`document.querySelector('.simple-linea .tono-simple').textContent`)));
+  marcar();
+  await H.arrastrar(`document.querySelector('.simple-linea .fader-v')`, 0.8, 0.2, { vertical: true });
+  const alturasS = nuevos(x => x.t === 'accion' && x.a === 'altura' && Number.isFinite(x.v));
+  ok('vista simple: arrastrar el fader mueve la línea (a ritmo de cuadro, termina arriba)', alturasS.length >= 8 && alturasS.at(-1).v > 0.7, `${alturasS.length} envíos, último ${alturasS.at(-1)?.v}`);
+  await sleep(400);
+  ok('vista simple: la salida pasa a manual y el fader de la vista completa la sigue', falsa.est.horizontal.modo === 'manual' &&
+    await p.ev(`Math.abs(Number(document.querySelector('#panel-linea .fader-v').getAttribute('aria-valuenow')) - ${alturasS.at(-1)?.v ?? -1}) < 0.02`));
   const rCam = await p.ev(`(() => { const r = document.querySelector('.simple-camara .vista').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; })()`);
   ok('vista simple: la cámara en chico (16:9, como mucho 250 px de alto)', rCam.h >= 120 && rCam.h <= 250 && Math.abs(rCam.w / rCam.h - 16 / 9) < 0.05, JSON.stringify(rCam));
   ok('vista simple: la cámara muestra la imagen (las miniaturas de la salida)', (await claros('.simple-camara canvas')) > 0.01, String(await claros('.simple-camara canvas')));
@@ -995,6 +1006,13 @@ try {
   await p.esperar('window.botonera && botonera.S.salida.viva && botonera.ctx.estadoFresco() && botonera.S.mini.img', 15000);
   await sleep(500);
   ok('vista simple: queda recordada al recargar', await p.ev(`document.body.dataset.vista === 'simple' && ${visible('.simple-camara canvas')} && !${visible('.columnas')}`));
+  const pr = await chrome.pagina(`${base}/simple.html`, { anchoP: 1024, altoP: 768 });
+  await pr.send('Page.addScriptToEvaluateOnNewDocument', { source: 'try { MediaDevices.prototype.getUserMedia = () => Promise.reject(new Error("no")); } catch {}' });
+  await pr.esperar('window.botonera && botonera.S.conectado', 15000);
+  ok('simple.html (la dirección del iPad) abre la botonera en la vista simple', await pr.ev(`location.pathname.endsWith('/control.html') && location.search === '?vista=simple' && document.body.dataset.vista === 'simple'`),
+    await pr.ev('location.href'));
+  pr.cerrar();
+  await sleep(300);
   await H.tecla('v');
   await sleep(500);
   ok('tecla V → vuelve a la vista COMPLETA (3 columnas, cámara dibujada)', await p.ev(`document.body.dataset.vista === 'completa' && ${visible('.columnas')} && !${visible('.simple')} && botonera.columnas === 3`) &&

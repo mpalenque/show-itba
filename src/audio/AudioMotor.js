@@ -9,6 +9,7 @@
 //   audio.ambiente({ capas: [{ el, lo, hi, nivel }], vapor })      cada cuadro
 //   audio.interferencia(n)                 0..1, cada cuadro
 //   audio.apagar(true | false)             apagón (todo a 0 en 15 ms) / vuelve (0.3 s)
+//   audio.peces.actualizar(lectura, dt)    la música de los peces (escena 6), cada cuadro: MusicaPeces.js
 //   audio.golpe('bombo', 0.8) · audio.sonajero(0.3) · audio.ring(true)
 //   audio.sonido                           lo que se está mandando a cada ambiente (medidores)
 //
@@ -18,7 +19,8 @@
 //          snare ─ bus ──────┼─ música ─┐
 //          shaker ─ bus ─────┤ (cortes) │
 //          sonajero ─ bus ───┤          ├─ master ─ limitador ─ apagón ─ seguro ─ salida
-//          ring ─ bus ───────┘          │  (cfg)   (Dynamics-   (A·B)   (recorte suave  (setSinkId)
+//          ring ─ bus ───────┤          │  (cfg)   (Dynamics-   (A·B)   (recorte suave  (setSinkId)
+//          peces (escena 6) ─┘          │
 //          interferencia ───────────────┘           Compressor)          > −0.9 dBFS)
 //
 // Reglas que sigue todo el archivo (es un show en vivo):
@@ -37,6 +39,7 @@ import { CONFIG_DEFECTO } from '../comun/config.js';
 import { Ambientes, CANALES } from './Ambientes.js';
 import { Grave, prepararGrave } from './Grave.js';
 import { Interferencia } from './Interferencia.js';
+import { MusicaPeces } from './MusicaPeces.js';
 import { sintetizarTodo } from './sintesis.js';
 import { sintetizarTexturas } from './texturas.js';
 import { ceder, cerrarBucle, curvaSeguridad, escalarAPico, fundirFinal, limitar, num, qDb, rampa, rampaLineal, seguir } from './utiles.js';
@@ -59,9 +62,12 @@ const SEG_VUELTA = 0.3;
 //   v3 (pruebas/audio-v3.js, pruebaSonoridad; integrada / máx. 400 ms): pad −20 / −18.5 parejo en
 //   toda la altura, agua y fuego a pantalla completa −20, tierra, aire y vapor −21, interferencia
 //   a pleno −14. Todo junto el limitador y el recorte dejan el pico debajo de 0 dBFS.
+//   Peces (pruebas/musica-peces.js, el mar guionado de 13 bichos): −24 integrada, más suave que el
+//   resto a propósito (es ambiental); una multitud de 80 bichos suena igual de fuerte, no más.
 const CAL = {
   grave: 0.36, bombo: 0.6, snare: 0.7, shaker: 0.75, sonajero: 0.42, ring: 0.65,
   agua: 0.767, fuego: 1, tierra: 0.85, aire: 0.71, vapor: 0.67, interferencia: 0.84,
+  peces: 1.9,
 };
 
 // Por golpe: cuántas voces simultáneas (las más viejas se apagan en 12 ms) y rango dinámico en dB
@@ -110,6 +116,7 @@ export class AudioMotor {
     this.grave = new Grave();
     this._amb = new Ambientes();
     this._interf = new Interferencia();
+    this.peces = new MusicaPeces();
   }
 
   // ── Estado ──
@@ -208,6 +215,8 @@ export class AudioMotor {
     catch (e) { this._ponerError('ambientes', `Los ambientes no arrancaron: ${mensaje(e)}`); }
     try { this._interf._construir(ctx, this._master, this._musica.gain, this._offline); }
     catch (e) { this._ponerError('interferencia', `La interferencia no arrancó: ${mensaje(e)}`); }
+    try { this.peces._construir(ctx, this._musica, this._offline); }
+    catch (e) { this._ponerError('peces', `La música de los peces no arrancó: ${mensaje(e)}`); }
     this._aplicarConfig(true);
     rampa(this._master.gain, this._nivelMaster(), 0.4, ctx);
     // Lo pedido antes de que hubiera grafo (ambiente, interferencia) se aplica ya.
@@ -326,6 +335,7 @@ export class AudioMotor {
         shaker: vol('shaker'),
         ring: vol('ring'),
         ...Object.fromEntries(AMBIENTES.map(k => [k, vol(k)])),
+        peces: vol('peces'),
         interferencia: vol('interferencia'),
         midiSalida: typeof a.midiSalida === 'string' ? a.midiSalida : d.midiSalida,
         midiCanal: limitar(Math.round(num(a.midiCanal, d.midiCanal)), 1, 16),
@@ -368,6 +378,7 @@ export class AudioMotor {
       aire: a.aire * CAL.aire, vapor: a.vapor * CAL.vapor,
     }, seg);
     this._interf._setVolumen(a.interferencia * CAL.interferencia, seg, a.interferencia / num(CONFIG_DEFECTO.audio.interferencia, 0.8));
+    this.peces._setVolumen(a.peces * CAL.peces, seg);
     if (a.salidaId !== this._salidaQuerida) { this._salidaQuerida = a.salidaId; this._aplicarSalida(); }
     if (a.midiSalida) this._pedirMidi().then(() => this._elegirMidi()).catch(() => {});
     else { this._midi.puerto = null; this._quitarError('midi'); }

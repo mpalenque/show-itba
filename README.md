@@ -37,6 +37,23 @@ npm run show    # salida:   http://localhost:5190/
 `npm run show` es el modo para la función: **no recarga las páginas** cuando se guarda un archivo.
 `npm run dev` es para programar: recarga todo al guardar (no usarlo en el show).
 
+### La botonera SIMPLE en un iPad
+
+La Mac va conectada a la pantalla por HDMI (la salida) y en su propia pantalla queda la botonera
+**COMPLETA**: ahí se prepara todo (capturar la llamada, la cámara, la calibración, el MIDI). Para
+operar el show desde un **iPad** en el mismo WiFi, la botonera **SIMPLE**:
+
+**`http://<ip-de-la-mac>:5190/simple.html`** (hoy: `http://192.168.1.27:5190/simple.html`)
+
+La dirección exacta la imprime la ventana del servidor y está en la botonera, panel SISTEMA. Tiene
+sólo las 7 escenas grandes, el **fader de la línea** (la intro: mueve la línea y el tono, igual que el
+fader MIDI), la cámara en chico y la llamada. En el iPad conviene agregarla a la pantalla de inicio y
+poner Bloqueo automático en Nunca. Cada aparato recuerda su vista: en la Mac sigue la completa.
+SIMPLE / COMPLETA (arriba a la derecha, o la tecla **V**) cambia de una a la otra cuando haga falta.
+
+Si es el mismo iPad del dibujo (escena 6) no alcanza: el dibujo ocupa la pantalla entera. Hace
+falta otro aparato para la botonera (sirve un teléfono: la vista simple también entra).
+
 | Puerto | Qué |
 |---|---|
 | **5190** | Salida, botonera y la "sala" (WebSocket `/ws`) en el mismo servidor |
@@ -135,6 +152,31 @@ muestra (100 %); si lo querés sin brillo, como el resto del show, bajalo a 0.
 
 En GitHub Pages (sin servidor) el iPad no se puede conectar: ahí sólo andan los bichos de prueba.
 
+### La música de los peces
+
+Cada bicho suena a su manera, y todo junto es un ambiente suave que va cambiando solo:
+
+| Bicho | Cómo suena |
+|---|---|
+| Pez | Una kalimba / marimba suave; los rápidos tocan más seguido, un giro brusco es una nota |
+| Plancton | Destellos agudos, como vidrio |
+| Gusano | Un soplo que se desliza de una nota a la otra |
+| Ameba | Burbujas |
+| Caracol | Una campana grave |
+| Medusa | Un colchón que respira con su latido (se abre al contraerse) |
+| Depredador | Un zumbido grave que se abre cuando embiste |
+
+Cada bicho tiene su nota (los grandes más graves), camina de a un paso por las notas del acorde (son
+frases, no notas sueltas) y suena del lado de la pantalla donde está. Nacer, que te coman, asustarse
+o irse también suenan, y **el lápiz deja destellos** mientras se dibuja (más agudos arriba del iPad).
+La armonía (acordes de Re mayor / Si menor) cambia sola cada 20–50 s y se oscurece con depredadores
+en el agua. Debajo hay un lecho muy bajo (el grave del acorde y el agua), así el mar vacío tampoco
+queda en silencio. Un cardumen grande no hace más ruido: los de la misma especie se reparten el lugar.
+
+Entra y sale con la imagen de la escena 6; fuera de la 6 se apaga del todo. Volumen: **Música** en el
+panel DIBUJO · PECES (y en AUDIO). La escena guionada de la prueba se puede escuchar:
+`capturas/musica-peces/peces-escena6.wav` (`node tools/musica-peces-prueba.mjs` la genera).
+
 ## Si algo falla (respaldos)
 
 | Qué falla | Qué hacés |
@@ -225,6 +267,10 @@ teléfono se ven miniaturas.
 
 Los paneles de la escena en curso se marcan solos. En la Mac van en 3 columnas, en el iPad en 2 y en
 el teléfono en 1.
+
+- **SIMPLE / COMPLETA** (arriba a la derecha, tecla **V**): la vista simple deja sólo las escenas
+  (número y nombre), el fader de la línea, la cámara en chico y la llamada. Los atajos de teclado y
+  los avisos grandes siguen andando. Ver [La botonera SIMPLE en un iPad](#la-botonera-simple-en-un-ipad).
 
 - **Barra de escenas** (arriba): 0 Negro · 1 Línea · 2 Entrada · 3 Saltos · 4 Llamada · 5 Final, y las
   pastillas de estado (SERVIDOR, SALIDA, AUDIO, MIDI, CÁMARA, LLAMADA, MANOS, RENDER). Los avisos
@@ -347,6 +393,7 @@ Todo sale de la salida (Web Audio), por la salida de audio que elijas en el pane
   vapor (sintetizados si no hay archivo). **El sonido sale de donde está la imagen**: una franja de
   agua a la izquierda suena sólo en el parlante izquierdo; la pantalla completa, en los dos.
 - **Bombo, snare, maracas, ring**: sintetizados (o tus archivos).
+- **Peces** (escena 6): cada bicho dibujado suena (ver [La música de los peces](#la-música-de-los-peces)).
 - **Interferencia** (escena 5): estática, zumbido y cortes digitales que crecen con el quiebre; desde
   la mitad también mete cortes en el resto del sonido (más hondos cuanto más alto el volumen
   Interferencia; en 0 no hay cortes). En el apagón **todo** se corta de golpe.
@@ -388,6 +435,7 @@ En la botonera y en la salida:
 | **ESPACIO** | PASO AUTO (escena 2) |
 | **B / N / M** | Bombo / snare / maracas |
 | **R / A / C** | Ring (prende/apaga) / atender / colgar |
+| **V** | (botonera) vista SIMPLE / COMPLETA |
 | **Esc** | (botonera) cancela un APRENDER o un FIJAR de la cámara |
 | **H** | (salida) panel de estado. `?limpio` en la dirección lo esconde |
 | **F** | (salida) pantalla completa |

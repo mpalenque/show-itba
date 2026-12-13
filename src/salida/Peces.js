@@ -15,10 +15,12 @@ import { Demo } from '../peces/mundo/demo.js';
 // no cuesta nada. Los bichos quedan guardados (sin moverse) hasta volver a la 6 o hasta LIMPIAR.
 //
 // Sin Ableton: cada bicho late a su ritmo (la muestra se engancha al reloj MIDI; acá no hace falta).
+// Cada bicho además SUENA: Show le pasa paraMusica() al motor de audio cada cuadro (src/audio/MusicaPeces.js).
 // Nada lanza hacia afuera: si el canvas no arranca, la escena 6 queda en negro y el error va al estado.
 const FUNDIDO_SEG = 0.6;
 
 export class Peces {
+  static _ids = 0;
   constructor({ contenedor, enviar }) {
     this.contenedor = contenedor;
     this.enviar = typeof enviar === 'function' ? enviar : () => false;
@@ -130,6 +132,33 @@ export class Peces {
     } catch (e) {
       if (performance.now() - (this._ultimoAviso ?? -1e9) > 5000) { this._ultimoAviso = performance.now(); console.warn('[peces] cuadro', e); }
     }
+  }
+
+  // Lo que necesita la música (audio.peces, MusicaPeces.js): la opacidad de la escena y, por bicho,
+  // dónde está, cómo se mueve y qué le pasa; y la punta de cada trazo que se está dibujando.
+  paraMusica() {
+    const l = (this._lectura ??= { nivel: 0, aspecto: 16 / 9, bichos: [], lapices: [] });
+    l.nivel = this.opacidad;
+    l.aspecto = this.mundo.aspecto;
+    l.bichos = [];
+    l.lapices = [];
+    if (this.opacidad <= 0) return l;
+    try {
+      for (const o of this.mundo.organismos) {
+        o.idSonido ??= ++Peces._ids;
+        l.bichos.push({
+          id: o.idSonido, tipo: o.tipo, x: o.cx, y: o.cy, vx: o.vcx, vy: o.vcy, tam: o.tam, pulso: o.kappa,
+          destello: o.destello, edad: o.edad, vida: o.vida * (1 - o.muerte), libre: o.libre, comido: !!o.tragadoPor, muriendo: o.muriendo,
+        });
+      }
+      for (const [de, d] of this.mundo.dibujos) {
+        const tr = d.trazos[d.trazos.length - 1];
+        const n = tr?.pts?.length ?? 0;
+        if (!tr || n < 3 || tr.fin) continue;
+        l.lapices.push({ id: `${de}:${tr.id}`, n, u: tr.pts[n - 3], v: tr.pts[n - 2], p: tr.pts[n - 1] });
+      }
+    } catch (e) { console.warn('[peces] música', e); }
+    return l;
   }
 
   get estado() {

@@ -407,6 +407,10 @@ audio.grave.corte(c)              // 0..1 → corteMin..corteMax (el último ent
 audio.grave.nivelActual           // 0..1 (pulso visual) · audio.grave.nivel · audio.grave.tonoHz
 audio.ambiente({ capas: [{ el: 0..3 /* o capa:'eN' */, lo, hi, nivel }], vapor })   // cada cuadro; vapor: número o { nivel, lo, hi }
 audio.interferencia(n)            // 0..1, cada cuadro
+audio.peces.actualizar(lec, dt)   // escena 6, cada cuadro (Show): lec = peces.paraMusica() =
+                                  // { nivel: opacidad de la escena, aspecto, bichos: [{ id, tipo, x, y, vx, vy, tam, pulso,
+                                  //   destello, edad, vida, libre, comido, muriendo }], lapices: [{ id, n, u, v, p }] }
+audio.peces.estado                // { acorde, voces, continuas, notas, eventos: { nacer, comido, susto, seVa, lapiz }, nivel, despierto, bichos, error }
 audio.apagar(on)                  // sólo true (o 1) apaga: todo a 0 en 15 ms (después del limitador) y mudo; false = vuelve en 0.3 s.
                                   // Puede llegar antes de iniciar() y se recuerda. Durante el apagón golpe() no suena ni manda MIDI.
 audio.golpe('bombo'|'snare'|'shaker', fuerza = 1)   // + nota MIDI si hay salida MIDI configurada
@@ -566,7 +570,31 @@ niveles por escena de fábrica); `saltos.en4b` → `saltos.enLlamada`; se borran
 como antes: se sueltan valores viejos de costura y `saltos.disparo`.) El resto de los ajustes se
 conserva.
 
+### La música de los peces (`src/audio/MusicaPeces.js`)
+
+Va al bus "música" (pasa por el limitador, el apagón y los cortes de la interferencia). Volumen
+`cfg.audio.peces` (× CAL 1.9: el mar guionado de la prueba da −24 LUFS integrada). Cada especie un
+timbre y un registro (plancton destello · pez kalimba FM 1:4 en grilla de corcheas · gusano soplo con
+portamento · ameba burbuja · caracol campana FM 1:1.41 · medusa voz continua que respira con `pulso` ·
+depredador zumbido que se abre con la velocidad y el destello). Cada bicho tiene su nota (los grandes
+más graves; paso aleatorio de a una nota del acorde), su período (más corto si es rápido, × √n de su
+especie) y su panorámico (x / aspecto × 0.8). Eventos: nacer (arpegio; con más de 2 por segundo, un
+destello; más de 6, nada), comido (bajan 3 notas + golpe grave), susto (destello ≥ 0.9 desde < 0.5),
+se va (a lo sumo 2 por segundo), lápiz (un destello cada 0.045 de trazo, agudo arriba). Armonía: 6
+acordes diatónicos de Re mayor, cambia cada 22–48 s (más oscuros con depredadores); al cambiar, cada
+voz va a la nota más cercana. Topes: 28 voces (40 con eventos), 5 notas/s en ráfagas de 7, 4 medusas
+y 2 depredadores con voz continua. Lecho: grave del acorde (senos) + agua (ruido filtrado con LFO).
+Nivel: entra en 2.2 s y sale en 1.4 s con la escena; 4 s en 0 → se apaga todo (sin nodos vivos).
+
 ## Botonera (`src/control/`)
+
+**Vista SIMPLE / COMPLETA** (`simple.js`; botón de la cabecera o tecla V; recordada en
+`localStorage` por aparato; `control.html?vista=simple` la elige y la guarda; `simple.html` es una
+dirección corta para el iPad que redirige ahí). La simple esconde los paneles y las pastillas y deja
+las escenas (número y nombre), el fader de la línea (`ctx.moverLinea`, el mismo del panel LÍNEA), la
+cámara (`P.camara.fuente()`, se redibuja con cada cuadro de la cámara local) y la llamada (miniatura
+que recibe la salida), con un botón CAPTURAR sólo si la fuente es la ventana capturada y no hay video.
+Los paneles siguen armados por debajo (atajos, captura, MIDI, avisos).
 
 Barra de escenas 0–6 (estado: EN PANTALLA / SONANDO / QUIEBRE n % / APAGADO / EN ESPERA / SIN
 CONFIRMAR) y pastillas. Paneles: LÍNEA (fader ALTURA a ritmo de cuadro, MANUAL/AUTO — AUTO manda además
@@ -607,7 +635,8 @@ temporal: no tocan `config.local.json`. Capturas e informes en `capturas/` (no v
 | Visión (caminata, saltos, llamada, cruce, pantalla, exposición…) | `node tools/escenario-prueba.mjs [partes…]` (todo ~15 min) | 5214 (`PUERTO=`) |
 | Visión integrada con la salida (escena 3) | `node tools/escenario-salida.mjs` | 5214 (`PUERTO=`) |
 | Llamada (manos, fuentes, WebRTC, salida) | `node tools/llamada-probar.mjs [manos\|fuentes\|rtc\|salida\|banco]` | 5198 (`ITBA_PUERTO=`, o `ITBA_URL=`) |
-| Escena 6 · dibujo (salida real + página real del iPad + iPad falso que dibuja un pez + botonera simulada) | `node tools/dibujo-prueba.mjs` (capturas en `capturas/dibujo/`) | 5250 (`PUERTO=`) |
+| Escena 6 · dibujo (salida real + página real del iPad + iPad falso que dibuja un pez + botonera simulada; también la música en vivo: lápiz, nacimiento, medusa, nivel real, se calla y se duerme fuera de la 6) | `node tools/dibujo-prueba.mjs` (capturas en `capturas/dibujo/`) | 5250 (`PUERTO=`) |
+| Música de los peces (motor completo offline: el mar guionado de 76 s, estéreo, multitud de 80 bichos; WAV para escuchar en `capturas/musica-peces/`) | `node tools/musica-peces-prueba.mjs` | 5214 (`ITBA_AUDIO_PUERTO=`) |
 | Punta a punta v3 (`npm run probar`): la escaleta entera con la cámara falsa `cruce.y4m` y MIDI simulado, la zona ignorada con `pantalla.y4m` y el sitio de GitHub Pages | `node tools/probar.mjs [--solo escaleta\|pantalla\|pages]` (capturas e `informe.json` en `capturas/e2e-v3/`) | 5240 y 5241 (`PUERTO=`, `PUERTO_PAGES=`) |
 
 Los medios de prueba (`tools/medios/*.y4m`, p. ej. `cruce.y4m`, `saltos.y4m`, `caminata.y4m`) se

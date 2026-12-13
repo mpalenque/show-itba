@@ -63,6 +63,8 @@ echo
 echo "[OK] Salida:    $URL/"
 echo "[OK] Botonera:  $URL/control.html"
 [ -n "$IP_MAC" ] && echo "     Botonera desde otro dispositivo de la red:  http://$IP_MAC:5190/control.html"
+[ -n "$IP_MAC" ] && echo "     Botonera SIMPLE para el iPad:               http://$IP_MAC:5190/simple.html"
+[ -n "$IP_MAC" ] && echo "     iPad para DIBUJAR (escena 6):               http://$IP_MAC:5190/ipad.html"
 echo
 
 # El proyector: la primera pantalla que NO es la de la MacBook (sirve aunque el proyector esté puesto

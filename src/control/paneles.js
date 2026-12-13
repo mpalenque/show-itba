@@ -80,6 +80,7 @@ export const DESL = {
   'audio.shaker': { etiqueta: 'Maracas', min: 0, max: 1, paso: 0.01, formato: pct, ayuda: 'Las maracas de quien llama' },
   'audio.ring': { etiqueta: 'Ring', min: 0, max: 1, paso: 0.01, formato: pct, ayuda: 'Volumen del teléfono' },
   'audio.interferencia': { etiqueta: 'Interferencia', min: 0, max: 1, paso: 0.01, formato: pct, ayuda: 'La interferencia del final (escena 5)' },
+  'audio.peces': { etiqueta: 'Música', min: 0, max: 1, paso: 0.01, formato: pct, ayuda: 'La música de los peces (escena 6): cada bicho dibujado suena' },
   'peces.brillo': { etiqueta: 'Resplandor', min: 0, max: 1.5, paso: 0.05, formato: pct, ayuda: 'El brillo difuso alrededor de los bichos de luz (como en la muestra). 0 = sin resplandor: sólo las líneas' },
   'render.escala': { etiqueta: 'Resolución', min: 0.5, max: 1, paso: 0.05, formato: pct, ayuda: 'Resolución interna del render respecto de la ventana (bajala si no llega a 60 fps)' },
   'render.grano': { etiqueta: 'Grano', min: 0, max: 0.3, paso: 0.005, formato: f3 },
@@ -452,18 +453,27 @@ async function buscarMidi(ctx) {
 // ═════════════════════════════════════════════════════════════════════════════════════════════════
 // 1) LÍNEA (escena 1): la línea, su pad y el fader MIDI
 // ═════════════════════════════════════════════════════════════════════════════════════════════════
+// El tono de la línea en Hz y nota: el que manda la salida; si no lo manda, el mismo cálculo
+// (exponencial entre tonoMin y tonoMax). También lo usa la vista simple.
+export function textoTono(e, cfg) {
+  const hz_ = e?.horizontal;
+  const H = cfg.horizontal;
+  let f = num(hz_?.tonoHz, NaN);
+  if (!Number.isFinite(f) && hz_ && Number.isFinite(hz_.altura)) f = H.tonoMin * Math.pow(Math.max(1e-6, H.tonoMax / Math.max(1e-6, H.tonoMin)), limitar(hz_.altura));
+  return Number.isFinite(f) && hz_ ? hzNota(f) : '—';
+}
+
 export function panelLinea(ctx) {
   const { S } = ctx;
   const F = fabricas(ctx);
-  const fader = new FaderAltura({
-    etiqueta: 'ALTURA',
-    alCambiar: (v, final) => {
-      // Mover el fader pasa la línea a MANUAL de verdad (en la config): el botón lo muestra y
-      // AUTO vuelve a la deriva. La sala reenvía en orden: llega la config y después la acción.
-      if (S.config.horizontal.modo !== 'manual') ctx.cambiar('horizontal.modo', 'manual');
-      ctx.accion('altura', { v }, { clave: 'altura', final, vivo: true });
-    },
-  });
+  // Mover un fader de la línea (este o el de la vista simple) la pasa a MANUAL de verdad (en la
+  // config): el botón lo muestra y AUTO vuelve a la deriva. La sala reenvía en orden: llega la config
+  // y después la acción.
+  ctx.moverLinea = (v, final) => {
+    if (S.config.horizontal.modo !== 'manual') ctx.cambiar('horizontal.modo', 'manual');
+    ctx.accion('altura', { v }, { clave: 'altura', final, vivo: true });
+  };
+  const fader = new FaderAltura({ etiqueta: 'ALTURA', alCambiar: (v, final) => ctx.moverLinea(v, final) });
   // Se prende un instante cada vez que el controlador MIDI mueve la línea.
   const luzMidi = h('span', { class: 'fv-midi' }, 'MIDI');
   fader.zona.append(luzMidi);
@@ -566,11 +576,7 @@ export function panelLinea(ctx) {
     medNivel.set(nivel, pct(nivel));
     const des = num(hz_?.despliegue, NaN);
     medDesp.set(Number.isFinite(des) ? des : 0, Number.isFinite(des) ? pct(des) : '—');
-    // Tono: el que manda la salida; si no lo manda, el mismo cálculo (exponencial entre tonoMin y tonoMax).
-    const H = S.config.horizontal;
-    let f = num(hz_?.tonoHz, NaN);
-    if (!Number.isFinite(f) && hz_ && Number.isFinite(hz_.altura)) f = H.tonoMin * Math.pow(Math.max(1e-6, H.tonoMax / Math.max(1e-6, H.tonoMin)), limitar(hz_.altura));
-    poner(tono, Number.isFinite(f) && hz_ ? hzNota(f) : '—');
+    poner(tono, textoTono(e, S.config));
 
     const p = estadoPermisoMidi(e);
     ponerChip(permiso, p.nivel, p.largo, p.ayuda);
@@ -1059,8 +1065,8 @@ export function panelDibujo(ctx) {
   const estado = chip('estado-dibujo');
   const urls = h('div', { class: 'urls urls-ipad' });
   const info = h('div', { class: 'chips' });
-  const ipads = chip(), bichos = chip(), dibujando = chip();
-  info.append(ipads, bichos, dibujando);
+  const ipads = chip(), bichos = chip(), dibujando = chip(), musica = chip('musica');
+  info.append(ipads, bichos, dibujando, musica);
   const pruebas = ESPECIES_PRUEBA.map(([especie, texto]) =>
     boton(texto, () => ctx.accion('peces', { op: 'demo', especie }), { titulo: `Un ${texto.toLowerCase()} dibujado solo (sin iPad), como los botones de arriba del iPad` }));
   const bAzar = boton('AL AZAR', () => ctx.accion('peces', { op: 'demo' }), { titulo: 'Un bicho de prueba cualquiera' });
@@ -1079,6 +1085,8 @@ export function panelDibujo(ctx) {
       h('div', { class: 'botonera-fila' }, pruebas),
       h('div', { class: 'botonera-fila' }, bAzar, bSoltar, bLimpiar),
       F.desl('peces.brillo').el,
+      F.desl('audio.peces').el,
+      nota('Cada bicho suena a su manera (el pez, una kalimba; la medusa respira; el depredador zumba…) y el lápiz deja destellos: la armonía cambia sola.', 'fina'),
       nota('En el iPad: Safari → esa dirección → Compartir › Agregar a pantalla de inicio (abre sin barras) y Bloqueo automático en Nunca. Se dibuja con el dedo o el Pencil; al soltar (botón o solo a los 2,5 s) el dibujo se vuelve un bicho que nada. Fuera de la escena 6 lo que se dibuja queda guardado y aparece al entrar.', 'fina'),
     ],
   });
@@ -1090,13 +1098,16 @@ export function panelDibujo(ctx) {
   ctx.on('estado', () => {
     const e = ctx.estadoFresco();
     const p = e?.peces;
-    if (!e || !p) { ponerChip(estado, 'apagado', '—'); for (const c of [ipads, bichos, dibujando]) ponerChip(c, 'apagado', ''); return; }
+    if (!e || !p) { ponerChip(estado, 'apagado', '—'); for (const c of [ipads, bichos, dibujando, musica]) ponerChip(c, 'apagado', ''); return; }
     if (p.lienzo === 'error') ponerChip(estado, 'error', 'NO ARRANCÓ', p.error ?? '');
     else if (p.lienzo !== 'ok') ponerChip(estado, 'alerta', 'CARGANDO…');
     else ponerChip(estado, e.escena === '6' ? 'ok' : 'apagado', e.escena === '6' ? `EN PANTALLA · ${p.backend ?? ''}` : 'LISTO');
     ponerChip(ipads, num(p.ipads) > 0 ? 'ok' : 'alerta', `${num(p.ipads)} IPAD${num(p.ipads) === 1 ? '' : 'S'}`);
     ponerChip(bichos, 'apagado', `${num(p.organismos)} BICHO${num(p.organismos) === 1 ? '' : 'S'}`);
     ponerChip(dibujando, num(p.dibujando) > 0 ? 'vivo' : 'apagado', num(p.dibujando) > 0 ? 'DIBUJANDO' : '');
+    const mu = p.musica;
+    if (!mu || !mu.despierto) ponerChip(musica, 'apagado', mu?.error ? 'MÚSICA: ERROR' : '', mu?.error ?? '');
+    else ponerChip(musica, mu.error ? 'error' : 'ok', `♪ ${mu.acorde}`, mu.error ?? `${num(mu.voces)} notas sonando · ${num(mu.continuas)} voces largas`);
   });
   return { el, activo: e => e?.escena === '6' };
 }
@@ -1418,7 +1429,7 @@ export function panelAudio(ctx) {
     cuerpo: [
       ['audio.master', 'audio.grave', 'audio.bombo', 'audio.snare', 'audio.shaker', 'audio.ring'].map(r => F.desl(r).el),
       sub('Ambientes (escena 2) e interferencia (5)'),
-      ['audio.agua', 'audio.fuego', 'audio.tierra', 'audio.aire', 'audio.vapor', 'audio.interferencia'].map(r => F.desl(r).el),
+      ['audio.agua', 'audio.fuego', 'audio.tierra', 'audio.aire', 'audio.vapor', 'audio.interferencia', 'audio.peces'].map(r => F.desl(r).el),
       err,
       F.sel('audio.salidaId', 'Salida de audio', () => [
         { valor: '', texto: '(la del sistema)' },
@@ -1459,10 +1470,13 @@ export function panelSistema(ctx) {
   }, { clase: 'peligro' });
 
   const urls = h('div', { class: 'urls' });
+  const urlsSimple = h('div', { class: 'urls urls-simple' });
   const registro = h('ol', { class: 'registro' });
   ctx.on('red', () => {
     const lista = S.red ?? [];
-    urls.replaceChildren(...(lista.length ? lista.map(u => h('a', { href: u, target: '_blank', rel: 'noopener' }, u)) : [h('span', { class: 'nota' }, 'Sin red (sólo esta Mac).')]));
+    const enlaces = l => (lista.length ? l.map(u => h('a', { href: u, target: '_blank', rel: 'noopener' }, u)) : [h('span', { class: 'nota' }, 'Sin red (sólo esta Mac).')]);
+    urls.replaceChildren(...enlaces(lista));
+    urlsSimple.replaceChildren(...enlaces(lista.map(u => String(u).replace(/control\.html$/, 'simple.html'))));
   });
   ctx.on('registro', item => {
     const li = h('li', { class: `reg-${item.tipo}` },
@@ -1480,11 +1494,11 @@ export function panelSistema(ctx) {
       plegable('Render de la salida', [F.desl('render.escala').el, F.desl('render.grano').el], { clave: 'sistema-render' }),
       ...(SIN_SERVIDOR
         ? [sub('Modo sin servidor'), h('p', { class: 'nota' }, 'La botonera y la salida tienen que estar en este mismo Chrome (mismo perfil, otra ventana). Para usar la botonera desde un iPad o un teléfono, usá el modo con servidor en la Mac (ABRIR ITBA.command).')]
-        : [sub('Abrir la botonera desde otro dispositivo (misma red)'), urls]),
+        : [sub('Botonera SIMPLE para el iPad (misma red)'), urlsSimple, sub('Botonera completa desde otro dispositivo'), urls]),
       sub('Registro'),
       registro,
       h('p', { class: 'nota fina teclas' },
-        'Teclas: ', h('kbd', {}, '0'), '–', h('kbd', {}, '6'), ' escenas · ', h('kbd', {}, 'ESPACIO'), ' paso auto · ',
+        'Teclas: ', h('kbd', {}, '0'), '–', h('kbd', {}, '6'), ' escenas · ', h('kbd', {}, 'V'), ' vista simple · ', h('kbd', {}, 'ESPACIO'), ' paso auto · ',
         h('kbd', {}, 'B'), ' bombo · ', h('kbd', {}, 'N'), ' snare · ', h('kbd', {}, 'M'), ' maracas · ',
         h('kbd', {}, 'R'), ' ring · ', h('kbd', {}, 'A'), ' atender · ', h('kbd', {}, 'C'), ' colgar · ', h('kbd', {}, 'Esc'), ' cancela'),
     ],

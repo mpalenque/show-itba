@@ -579,6 +579,8 @@ export class Show {
     this.render.dibujar(ev);
     this.ultimoEv = ev;
     this.peces?.cuadro(dt);
+    // La música de los peces sigue a la escena 6 (entra y sale con su imagen).
+    this.audio.peces?.actualizar(this.peces?.paraMusica() ?? null, dt);
     this._publicar();
   }
 
@@ -687,7 +689,7 @@ export class Show {
         ? { progreso: this.apagado ? 1 : (this.finalT0 != null ? r3(clamp((this.t - this.finalT0) / seg)) : 0), apagado: this.apagado }
         : null,
       midi: this.midi?.estado ?? { permiso: '?', entradas: [], fader: null },
-      peces: this.peces?.estado ?? null,
+      peces: this.peces ? { ...this.peces.estado, musica: this.audio.peces?.estado ?? null } : null,
       sonido: this.medidores,
       grave: { nivel: clamp(cfgNum(a.grave?.nivel, 0) * this.cfg.audio.grave * this.cfg.audio.master), corte: this.altura },
       audio: { estado: a.estado, salidaId: a.salidaId ?? this.cfg.audio.salidaId, error: a.error ?? null },
