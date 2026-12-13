@@ -449,7 +449,7 @@ function actualizarPaneles() {
   }
 }
 
-const simple = vistaSimple(ctx, { camara: P.camara });
+const simple = vistaSimple(ctx, { camara: P.camara, cabecera: cab.el });
 
 function ponerVista(v) {
   if (!VISTAS.includes(v)) return;

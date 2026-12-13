@@ -594,6 +594,10 @@ dirección corta para el iPad que redirige ahí). La simple esconde los paneles 
 las escenas (número y nombre), el fader de la línea (`ctx.moverLinea`, el mismo del panel LÍNEA), la
 cámara (`P.camara.fuente()`, se redibuja con cada cuadro de la cámara local) y la llamada (miniatura
 que recibe la salida, con su estado). Nada de preparar la captura: eso se hace en la completa.
+Abajo, el dibujo: `ipad.html?embebido` en un iframe (compacto; se conecta a la sala como un iPad
+más), creado sólo mientras la vista simple está abierta y nunca en el modo sin servidor. Con la
+escena 6 en pantalla (`body[data-escena="6"]`) se esconden fader, cámara y llamada, las escenas se
+achican y el iframe toma el resto del alto (`--cab` y `--vistas` medidos con ResizeObserver).
 Los paneles siguen armados por debajo (atajos, captura, MIDI, avisos).
 
 Barra de escenas 0–6 (estado: EN PANTALLA / SONANDO / QUIEBRE n % / APAGADO / EN ESPERA / SIN

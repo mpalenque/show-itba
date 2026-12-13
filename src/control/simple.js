@@ -1,6 +1,10 @@
 // VISTA SIMPLE de la botonera: lo justo para operar el show en vivo. Arriba las 7 escenas (número y
 // nombre, sin la explicación); abajo el fader de la línea (la intro, escena 1), la cámara del
-// escenario en chico y la llamada.
+// escenario en chico y la llamada; y abajo de todo, la herramienta de DIBUJAR de la escena 6 (la
+// misma página del iPad, ipad.html?embebido, en un iframe), así un solo iPad hace las dos cosas.
+// En la escena 6 el fader, la cámara y la llamada se esconden y el dibujo ocupa la pantalla. El
+// iframe existe sólo con la vista simple abierta (no suma un iPad fantasma desde la completa) y no
+// está en el modo sin servidor (GitHub Pages: el iPad no tiene con quién conectarse).
 //
 // El resto de la botonera sigue armada y andando por debajo: los atajos de teclado (escenas, B N M,
 // R A C, ESPACIO), la captura de la llamada, el MIDI y los avisos grandes. Sólo no se ve.
@@ -9,6 +13,7 @@
 import { h, poner, clase, num, Lienzo, FaderAltura } from './ui.js';
 import { dibujarCamara, dibujarLlamada } from './dibujos.js';
 import { ccMueveLinea, textoTono } from './paneles.js';
+import { SIN_SERVIDOR } from '../comun/modo.js';
 
 const plural = (n, s) => `${n} ${s}${n === 1 ? '' : 'S'}`;
 
@@ -25,7 +30,7 @@ function ponerAspecto(vista, w, hh) {
   if (vista.style.getPropertyValue('--ar') !== ar) vista.style.setProperty('--ar', ar);
 }
 
-export function vistaSimple(ctx, { camara }) {
+export function vistaSimple(ctx, { camara, cabecera = null }) {
   const { S } = ctx;
 
   // ── El fader de la línea (escena 1): el mismo que el del panel LÍNEA (ctx.moverLinea) ───────────
@@ -57,17 +62,42 @@ export function vistaSimple(ctx, { camara }) {
   const chipLl = h('span', { class: 'chip apagado' });
   // (Sin nada de preparar la llamada: la captura y la fuente se arreglan en la vista completa de la Mac.)
 
-  const el = h('section', { class: 'simple', 'aria-label': 'Vista simple' },
-    h('div', { class: 'simple-vistas' },
+  // ── El dibujo (escena 6) ─────────────────────────────────────────────────────────────────────────
+  const dibujo = SIN_SERVIDOR ? null : h('div', { class: 'simple-dibujo' },
+    h('div', { class: 'simple-dibujo-cab' }, h('b', {}, 'DIBUJO'), h('span', {}, 'lo que se dibuja acá aparece en la escena 6')));
+  let marco = null;
+  function ponerDibujo(si) {
+    if (!dibujo) return;
+    if (si && !marco) {
+      marco = h('iframe', { class: 'marco-dibujo', src: 'ipad.html?embebido', title: 'Dibujar (escena 6)' });
+      dibujo.append(marco);
+    } else if (!si && marco) { marco.remove(); marco = null; }
+  }
+
+  const vistas = h('div', { class: 'simple-vistas' },
       h('figure', { class: 'simple-fig simple-linea' }, fader.el,
         h('figcaption', {}, tono)),
       h('figure', { class: 'simple-fig simple-camara' }, vCam,
         h('figcaption', {}, h('b', {}, 'CÁMARA'), chipCam)),
       h('figure', { class: 'simple-fig simple-llamada' }, vLl,
-        h('figcaption', {}, h('b', {}, 'LLAMADA'), chipLl))));
+        h('figcaption', {}, h('b', {}, 'LLAMADA'), chipLl)));
+  const el = h('section', { class: 'simple', 'aria-label': 'Vista simple' }, vistas, dibujo);
+
+  // El dibujo ocupa lo que queda de pantalla (con un mínimo): se miden la cabecera y las vistas.
+  const raiz = document.documentElement.style;
+  try {
+    new ResizeObserver(() => {
+      if (cabecera) raiz.setProperty('--cab', `${cabecera.offsetHeight}px`);
+      raiz.setProperty('--vistas', `${vistas.offsetHeight}px`);
+    }).observe(vistas);
+    if (cabecera) new ResizeObserver(() => raiz.setProperty('--cab', `${cabecera.offsetHeight}px`)).observe(cabecera);
+  } catch { /* sin ResizeObserver: alturas por defecto del CSS */ }
 
   function actualizar() {
     const e = ctx.estadoFresco();
+    // La escena en pantalla (para el CSS: en la 6 el dibujo toma la pantalla).
+    const esc = e?.escena ?? S.estado?.escena ?? '';
+    if (document.body.dataset.escena !== esc) document.body.dataset.escena = esc;
 
     const hz_ = e?.horizontal;
     if (hz_ && Number.isFinite(hz_.altura)) fader.setValor(hz_.altura);
@@ -95,7 +125,7 @@ export function vistaSimple(ctx, { camara }) {
   ctx.on('tic', actualizar);
   ctx.on('config', actualizar);
   ctx.on('miniLl', img => { ponerAspecto(vLl, img?.naturalWidth, img?.naturalHeight); lLl.sucio = true; });
-  ctx.on('vista', v => { clase(el, 'visible', v === 'simple'); lCam.sucio = true; lLl.sucio = true; });
+  ctx.on('vista', v => { clase(el, 'visible', v === 'simple'); ponerDibujo(v === 'simple'); lCam.sucio = true; lLl.sucio = true; });
   actualizar();
   return { el };
 }

@@ -21,6 +21,9 @@
   El iPad guarda su dibujo y lo manda trazo a trazo; la salida lo muestra en vivo en el color del
   dibujo. Al SOLTAR (botón, Enter, o solo a los 2,5 s de dejar de dibujar) la salida lo convierte
   en organismo. Si se corta la red, el dibujo queda acá y se reenvía entero al reconectar.
+
+  ipad.html?embebido: la misma herramienta adentro de la botonera SIMPLE (src/control/simple.js, en un
+  iframe abajo de todo): botones y márgenes más chicos; en angosto, los bichos de prueba sin texto.
 -->
 <style>
   :root { --prog: 0; }
@@ -97,6 +100,19 @@
   }
   #nacio.ver { opacity: 1; transform: translate(-50%, 0); }
   #nacio i { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 12px currentColor; background: currentColor; }
+  /* Embebido en la botonera simple: todo más compacto (el cuadro de dibujo gana lugar). */
+  .embebido #estado { top: 9px; left: 12px; font-size: 13px; }
+  .embebido #especies { top: 5px; right: 10px; gap: 5px; }
+  .embebido #especies button { height: 28px; padding: 0 9px 0 8px; font-size: 12px; gap: 5px; }
+  .embebido #barra { height: 64px; padding: 8px 12px; gap: 10px; }
+  .embebido button { height: 48px; padding: 0 18px; border-radius: 12px; }
+  .embebido #soltar { height: 50px; min-width: 180px; font-size: 18px; }
+  .embebido #nacio { top: 44px; font-size: 15px; padding: 8px 14px; }
+  .embebido #aviso { top: 8px; }
+  @media (max-width: 980px) {
+    .embebido #especies span { display: none; }
+    .embebido #especies button { padding: 0 10px; }
+  }
 </style>
 </head>
 <body>
@@ -124,6 +140,8 @@
 
 <script>
 (() => {
+  const embebido = new URLSearchParams(location.search).has('embebido');
+  if (embebido) document.documentElement.classList.add('embebido');
   const $ = id => document.getElementById(id);
   const cuadro = $('cuadro'), lienzo = $('lienzo'), ctx = lienzo.getContext('2d');
   const AUTO_MS = 2500;
@@ -216,7 +234,7 @@
   // ── El cuadro: mismo aspecto que la pantalla de salida ────────────────────────────────────
   let dpr = 1, ancho = 1, alto = 1;
   function acomodar() {
-    const barra = 84 + 8, arriba = 44, margen = 16;
+    const barra = embebido ? 64 + 6 : 84 + 8, arriba = embebido ? 38 : 44, margen = embebido ? 10 : 16;
     const W = innerWidth - margen * 2, H = innerHeight - barra - arriba - margen;
     let w = W, h = W / aspecto;
     if (h > H) { h = H; w = H * aspecto; }

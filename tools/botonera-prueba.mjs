@@ -997,6 +997,37 @@ try {
   await sleep(400);
   ok('vista simple: con la llamada abierta → EN PANTALLA', (await p.ev(`document.querySelector('.simple-llamada .chip').textContent`)) === 'EN PANTALLA');
   await H.captura('19-mac-simple.png');
+  // El dibujo abajo: la página del iPad embebida, conectada a la sala como un iPad más.
+  await p.esperar(`(() => { const d = document.querySelector('.simple-dibujo iframe')?.contentDocument; return d && d.getElementById('punto')?.className; })()`, 8000).catch(() => {});
+  ok('vista simple: abajo está la herramienta de dibujar (ipad.html embebida, conectada)', await p.ev(`(() => { const f = document.querySelector('.simple-dibujo iframe');
+    return !!f && f.getAttribute('src') === 'ipad.html?embebido' && ['ok', 'medio'].includes(f.contentDocument?.getElementById('punto')?.className) &&
+      f.contentDocument.documentElement.classList.contains('embebido'); })()`));
+  ok('vista simple: la salida cuenta el dibujo embebido como un iPad', !!(await esperarMsj(x => x.t === 'ipads' && x.n >= 1, 3000)) || msjs().some(x => x.t === 'ipads' && x.n >= 1));
+  marcar();
+  {
+    const r = await p.ev(`(() => { const f = document.querySelector('.simple-dibujo iframe'); f.scrollIntoView({ block: 'center' }); const a = f.getBoundingClientRect();
+      const c = f.contentDocument.getElementById('cuadro').getBoundingClientRect(); return { x: a.left + c.left, y: a.top + c.top, w: c.width, h: c.height }; })()`);
+    await sleep(150);
+    const r2 = await p.ev(`(() => { const f = document.querySelector('.simple-dibujo iframe'); const a = f.getBoundingClientRect();
+      const c = f.contentDocument.getElementById('cuadro').getBoundingClientRect(); return { x: a.left + c.left, y: a.top + c.top, w: c.width, h: c.height }; })()`);
+    const pt = (u, v) => ({ x: r2.x + r2.w * u, y: r2.y + r2.h * v });
+    let q = pt(0.3, 0.5);
+    await H.raton('mouseMoved', q.x, q.y, { button: 'none' });
+    await H.raton('mousePressed', q.x, q.y, { buttons: 1 });
+    for (let i = 1; i <= 16; i++) { q = pt(0.3 + i * 0.025, 0.5 + 0.15 * Math.sin(i / 3)); await H.raton('mouseMoved', q.x, q.y, { buttons: 1 }); await sleep(25); }
+    await H.raton('mouseReleased', q.x, q.y);
+    void r;
+  }
+  ok('vista simple: dibujar abajo le manda el trazo a la salida', !!(await esperarMsj(x => x.t === 'ipad' && x.m?.t === 'trazo' && x.m.pts?.length > 0, 3000)));
+  await p.ev('scrollTo(0, 0)');
+  falsa.est.escena = '6';
+  await sleep(700);
+  ok('vista simple: en la escena 6 se esconden fader, cámara y llamada y el dibujo toma la pantalla (sin scroll)', await p.ev(`!${visible('.simple-vistas')} &&
+    document.querySelector('.marco-dibujo').getBoundingClientRect().height > 600 && document.documentElement.scrollHeight <= innerHeight + 1`),
+    `${await p.ev(`Math.round(document.querySelector('.marco-dibujo').getBoundingClientRect().height)`)} px`);
+  await H.captura('19b-mac-simple-escena6.png');
+  falsa.est.escena = '4';
+  await sleep(500);
   marcar(); await H.tecla('1');
   ok('vista simple: las teclas siguen andando (1 → escena 1)', (await esperarMsj(x => x.t === 'escena'))?.id === '1');
   marcar(); await H.tecla('b');
@@ -1014,6 +1045,7 @@ try {
   await sleep(300);
   await H.tecla('v');
   await sleep(500);
+  ok('en la vista completa no queda el dibujo embebido (no suma un iPad)', await p.ev(`!document.querySelector('.simple-dibujo iframe')`));
   ok('tecla V → vuelve a la vista COMPLETA (3 columnas, cámara dibujada)', await p.ev(`document.body.dataset.vista === 'completa' && ${visible('.columnas')} && !${visible('.simple')} && botonera.columnas === 3`) &&
     (await claros('#panel-camara canvas')) > 0.01);
 
@@ -1119,11 +1151,21 @@ try {
   await HI.captura('24-ipad-completa.png', { completa: true });
   await pi.ev(`document.querySelector('.vista-sel [data-vista="simple"]').click()`);
   await sleep(600);
-  ok('iPad: vista simple entra entera (sin scroll) con cámara y llamada', await pi.ev(`document.body.dataset.vista === 'simple' &&
-    document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
-    document.querySelector('.simple-camara canvas').getBoundingClientRect().height > 100 && document.querySelector('.simple-llamada canvas').getBoundingClientRect().height > 100`),
+  ok('iPad: vista simple — escenas, fader, cámara y llamada entran en la pantalla; el dibujo abajo (≥ 340 px)', await pi.ev(`document.body.dataset.vista === 'simple' &&
+    document.querySelector('.simple-vistas').getBoundingClientRect().bottom <= innerHeight + 1 && document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+    document.querySelector('.simple-camara canvas').getBoundingClientRect().height > 100 && document.querySelector('.simple-llamada canvas').getBoundingClientRect().height > 100 &&
+    document.querySelector('.marco-dibujo').getBoundingClientRect().height >= 339`),
     String(await pi.ev('document.documentElement.scrollHeight')));
   await HI.captura('25-ipad-simple.png');
+  await HI.captura('26-ipad-simple-completa.png', { completa: true });
+  falsa.est.escena = '6';
+  await sleep(700);
+  ok('iPad: en la escena 6 el dibujo ocupa la pantalla (sin fader, cámara ni llamada; sin scroll)', await pi.ev(`!document.querySelector('.simple-vistas').getBoundingClientRect().height &&
+    document.querySelector('.marco-dibujo').getBoundingClientRect().height > 450 && document.documentElement.scrollHeight <= innerHeight + 1`),
+    `${await pi.ev(`Math.round(document.querySelector('.marco-dibujo').getBoundingClientRect().height)`)} px · página ${await pi.ev('document.documentElement.scrollHeight')}`);
+  await HI.captura('27-ipad-simple-escena6.png');
+  falsa.est.escena = '3';
+  await sleep(300);
   await pi.ev(`document.querySelector('.vista-sel [data-vista="completa"]').click()`);
   await sleep(300);
   ok('iPad: cero errores de consola', pi.errores.length === 0, pi.errores.join(' | '));

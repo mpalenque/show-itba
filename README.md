@@ -46,14 +46,17 @@ operar el show desde un **iPad** en el mismo WiFi, la botonera **SIMPLE**:
 **`http://<ip-de-la-mac>:5190/simple.html`**
 
 La IP cambia con la red: la dirección exacta la imprime la ventana del servidor al arrancar y está en
-la botonera de la Mac, panel SISTEMA. Tiene
-sólo las 7 escenas grandes, el **fader de la línea** (la intro: mueve la línea y el tono, igual que el
-fader MIDI), la cámara en chico y la llamada. En el iPad conviene agregarla a la pantalla de inicio y
-poner Bloqueo automático en Nunca. Cada aparato recuerda su vista: en la Mac sigue la completa.
+la botonera de la Mac, panel SISTEMA.
+
+Tiene sólo las 7 escenas grandes, el **fader de la línea** (la intro: mueve la línea y el tono, igual
+que el fader MIDI), la cámara en chico y la llamada; y **abajo, la herramienta de dibujar** de la
+escena 6 (la misma del iPad del dibujo). En la escena 6 el fader, la cámara y la llamada se esconden y
+el dibujo ocupa toda la pantalla del iPad. Nada para preparar la llamada: eso se hace en la completa
+de la Mac. En el iPad conviene agregarla a la pantalla de inicio y poner Bloqueo automático en Nunca. Cada aparato recuerda su vista: en la Mac sigue la completa.
 SIMPLE / COMPLETA (arriba a la derecha, o la tecla **V**) cambia de una a la otra cuando haga falta.
 
-Si es el mismo iPad del dibujo (escena 6) no alcanza: el dibujo ocupa la pantalla entera. Hace
-falta otro aparato para la botonera (sirve un teléfono: la vista simple también entra).
+Con eso un solo iPad alcanza para la botonera y el dibujo. Si se quiere un iPad aparte sólo para
+dibujar, sigue estando `ipad.html` (ver [Escena 6](#escena-6--dibujo-los-peces-del-ipad)).
 
 | Puerto | Qué |
 |---|---|

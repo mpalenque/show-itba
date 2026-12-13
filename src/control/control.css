@@ -565,11 +565,29 @@ body[data-vista="simple"] .esc-pie { align-self: stretch; justify-content: cente
 body[data-vista="simple"] .esc-estado { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 body[data-vista="simple"] .esc-estado[data-normal="1"] { font-size: 0; }
 body[data-vista="simple"] .esc-estado[data-normal="1"]::before { margin-right: 0; }
-.simple-vistas { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 16px 24px; padding: 14px 20px 48px; }
+.simple-vistas { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 16px 24px; padding: 14px 20px 18px; }
 .simple-fig { margin: 0; min-width: 0; max-width: 100%; }
 .vista-chica { width: auto; height: clamp(140px, 27vh, 250px); aspect-ratio: var(--ar, 16 / 9); max-width: 100%; margin: 0 auto; }
 .simple-fig figcaption { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; min-height: 28px; }
 .simple-fig figcaption b { font-size: 11px; font-weight: 900; letter-spacing: 0.14em; color: var(--tenue); }
+.simple-dibujo { padding: 0 20px 20px; }
+.simple-dibujo-cab { display: flex; align-items: baseline; justify-content: center; gap: 10px; margin: 0 0 8px; }
+.simple-dibujo-cab b { font-size: 11px; font-weight: 900; letter-spacing: 0.14em; color: var(--tenue); }
+.simple-dibujo-cab span { font-size: 11px; color: var(--apagado); }
+/* Lo que queda de pantalla debajo de las escenas y las vistas (y como mínimo 340 px: ahí se scrollea). */
+.marco-dibujo {
+  display: block; width: 100%; max-width: 1500px; margin: 0 auto; border: 1px solid var(--borde-2); border-radius: 12px; background: #05070a;
+  height: max(340px, calc(100dvh - var(--cab, 190px) - var(--vistas, 300px) - 64px));
+}
+/* Escena 6: el dibujo es lo único que importa. Se esconden el fader, la cámara y la llamada, las
+   escenas se achican y el dibujo toma el resto de la pantalla. */
+body[data-vista="simple"][data-escena="6"] .simple-vistas { display: none; }
+body[data-vista="simple"][data-escena="6"] .escena { min-height: 78px; padding-top: 8px; }
+body[data-vista="simple"][data-escena="6"] .escena.pendiente { padding-top: 7px; }
+body[data-vista="simple"][data-escena="6"] .esc-num { font-size: 28px; }
+body[data-vista="simple"][data-escena="6"] .esc-nombre { font-size: 13px; margin-top: 2px; }
+body[data-vista="simple"][data-escena="6"] .simple-dibujo { padding-top: 10px; }
+body[data-vista="simple"][data-escena="6"] .marco-dibujo { height: max(340px, calc(100dvh - var(--cab, 150px) - 52px)); }
 .simple-linea .fader-altura { width: 96px; }
 .simple-linea .fader-v { height: clamp(140px, 27vh, 250px); }
 .simple-linea .fv-pie { display: none; }
