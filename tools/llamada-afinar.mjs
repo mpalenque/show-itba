@@ -5,6 +5,8 @@
 //   node tools/llamada-afinar.mjs capturas/llamada/llamada-ritmos-mano-v0.5-crudo.json [cada=1] [clave=valor …]
 //
 //   cada=2      usa una de cada 2 detecciones (simula detectar a la mitad de cuadros por segundo)
+//   azar=0.33   saltea cada detección con esa probabilidad (ritmo IRREGULAR, como la salida con YOLO
+//               y el render: ~20 por segundo desparejas); semilla=1 para otra secuencia
 //   sens=1.5    sensibilidad
 //   umbral=3 minCorte=1.5 beta=1.5 …   cualquier parámetro de PARAMS
 //   k=1.0       recalcula el tamaño de la mano con otro ANCHO_A_LARGO (tam = máx(largo, k · ancho))
@@ -14,6 +16,9 @@ import { ANCHO_A_LARGO, DetectorShaker, PARAMS } from '../src/vision/manos-shake
 const [, , archivo, ...resto] = process.argv;
 const opciones = Object.fromEntries(resto.map(a => a.split('=')).map(([k, v]) => [k, Number(v)]));
 const cada = opciones.cada ?? 1;
+const azar = opciones.azar ?? 0;
+let semilla = ((opciones.semilla ?? 1) * 2654435761) >>> 0;
+const aleatorio = () => { semilla = (Math.imul(semilla, 1664525) + 1013904223) >>> 0; return semilla / 4294967296; };
 const sens = opciones.sens ?? 1;
 const params = Object.fromEntries(Object.entries(opciones).filter(([k]) => k in PARAMS));
 const crudo = JSON.parse(readFileSync(archivo, 'utf8'));
@@ -38,7 +43,7 @@ for (const tr of verdad.tramos) por[tr.nombre] ??= { esperados: 0, golpes: 0, ac
 let esp = 0, sac = 0, quietos = 0, aciertos = 0;
 const lat = [];
 for (const pasada of [1, 2]) {
-  const det = crudo.detecciones.filter(d => d.pasada === pasada).filter((_, i) => i % cada === 0);
+  const det = crudo.detecciones.filter(d => d.pasada === pasada).filter((_, i) => i % cada === 0).filter(() => !(azar > 0 && aleatorio() < azar));
   const D = new DetectorShaker(params);
   D.setSensibilidad(sens);
   let t = 0, tPrev = null;

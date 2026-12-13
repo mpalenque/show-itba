@@ -18,6 +18,16 @@
 // Valores elegidos con los videos de prueba (pruebas/medios/llamada-*.mp4, ver tools/llamada-afinar.mjs):
 // sacudidas de 2 a 8 cambios de sentido por segundo dan picos de 3.5–9 tam/s y brusquedad ≥ 10 tam/s²;
 // un saludo lento, picos ≤ 2–3 tam/s con brusquedad ≤ 4; gesticular o mover lento, < 1.5 tam/s.
+//
+// ANTICIPAR (2026-12-13): un trazo claramente fuerte (el doble del umbral) suena cuando la mano FRENA
+// (la velocidad cae a menos de 0.2 del pico), no un cuadro después del cambio de sentido; los dudosos
+// siguen esperando el cambio. Con el filtro más abierto (beta 8) suena junto con lo que se ve. Medido
+// con las detecciones grabadas (tools/llamada-afinar.mjs; la verdad de cada video marca cada cambio):
+//   salida real con YOLO y el render (~23 detecciones/s desparejas): 40/40, de 65 ms de atraso a 19 ms
+//   llamada-ritmos (2 a 8 sacudidas/s) a ~28/s: de 101/106 con 101 ms a 104/106 con 33 ms
+//   llamada-ritmos a ~14/s (la Mac muy cargada): de 72/106 a 100/106
+//   gesticular, saludo lento, mano lenta o quieta: 0 golpes (antes y ahora)
+// Al dejar de sacudir suena el último frenazo (como un shaker de verdad).
 export const PARAMS = {
   umbral: 3.5,        // tam/s: pico del trazo que alcanza para sonar (÷ sensibilidad)
   umbralBrusco: 9,    // tam/s²: pico / duración del trazo que alcanza para sonar (÷ sensibilidad)…
@@ -29,13 +39,20 @@ export const PARAMS = {
   calma: 0.4,         // × velMin: por debajo, la mano está "parada"…
   calmaSeg: 0.15,     // …y parada más que esto termina el trazo sin golpe (frenó, no rebotó)
   trazoMax: 0.7,      // s desde el pico sin cambiar de sentido: el trazo se olvida
+  anticipa: 0.2,      // × pico: un trazo que ya alcanza para sonar suena cuando la velocidad cae debajo de
+                      //   esto (FRENÓ: las semillas pegan ahí), sin esperar el cuadro del cambio de sentido
+  rearma: Infinity,   // × pico: rearmar un trazo que ya sonó si vuelve a acelerar (no: con el ritmo desparejo de
+                      //   la salida cargada eso duplicaba golpes; un trazo suena una vez, el próximo es al volver)
+  anticipaExceso: 2,  // anticipar sólo trazos que pasan el umbral por el doble: los dudosos esperan el cambio de
+                      //   sentido (con 1, una mano lenta a veces sonaba en la salida real)
   sonajeroBajo: 1.5,  // tam/s (÷ sensibilidad) donde empieza el sonajero
   sonajeroAlto: 6.0,  // tam/s (÷ sensibilidad) donde el sonajero llega a 1
   sonajeroCaida: 0.12,// s: el sonajero de una mano retiene su pico así (entre sacudida y sacudida no se apaga)
   tamMin: 0.03,       // altos del video: una mano más chica se trata como de este tamaño (no divide por ~0)
   tamSuave: 0.25,     // s: suavizado del tamaño de la mano (gira, se acerca)
   minCorte: 1.5,      // Hz: filtro One Euro de la posición con la mano lenta (mata el ruido)…
-  beta: 1.5,          // …y cuánto se abre con la velocidad (tam/s) para no atrasar las sacudidas
+  beta: 8,            // …y cuánto se abre con la velocidad (tam/s) para no atrasar las sacudidas (con 1.5 el
+                      //   golpe llegaba ~100 ms tarde; con 8, ~50 ms antes de anticipar; quieta igual < 0.3 tam/s)
   dCorte: 3.0,        // Hz: filtro de la derivada que usa el One Euro
   perdidaSeg: 0.2,    // s sin ver una mano antes de olvidarla
   saltoMax: 2.5,      // tam: más que esto (o > 40 tam/s) entre dos cuadros es OTRA mano, no la misma
@@ -81,8 +98,9 @@ class Pista {
     this.envolvente = Math.max(this.vel, this.envolvente * Math.exp(-dt / P.sonajeroCaida));
   }
 
-  // ¿Este cuadro es un cambio de sentido? Devuelve el trazo que terminó ({ pico, dur }) o null.
-  trazar(t, dt, Vmin, P) {
+  // ¿Este cuadro es un golpe? Devuelve el trazo que terminó ({ pico, dur }) o null. Un trazo suena una
+  // vez: al frenar (anticipa, si `califica` dice que alcanza) o, si no, al cambiar de sentido.
+  trazar(t, dt, Vmin, P, califica = () => false) {
     const { vx, vy, vel } = this;
     const tr = this.trazo;
     const nuevo = () => ({ ux: vx / vel, uy: vy / vel, pico: vel, tPico: t, tInicio: t, tCalma: 0 });
@@ -93,9 +111,14 @@ class Pista {
     const proy = vx * tr.ux + vy * tr.uy;
     if (proy < -Math.max(P.margenMin, P.margen * tr.pico)) {
       this.trazo = nuevo();
-      return { pico: tr.pico, dur: t - tr.tInicio };
+      return tr.sono ? null : { pico: tr.pico, dur: t - tr.tInicio };
     }
     if (vel > tr.pico) { tr.pico = vel; tr.ux = vx / vel; tr.uy = vy / vel; tr.tPico = t; }
+    if (tr.sono && proy > P.rearma * tr.pico) tr.sono = false;
+    if (!tr.sono && P.anticipa > 0 && proy < P.anticipa * tr.pico && tr.pico >= Vmin && califica(tr.pico, t - tr.tInicio)) {
+      tr.sono = true;
+      return { pico: tr.pico, dur: t - tr.tInicio, anticipado: true };
+    }
     if (vel < Vmin * P.calma) { tr.tCalma += dt; if (tr.tCalma > P.calmaSeg) this.trazo = null; }
     else tr.tCalma = 0;
     if (this.trazo && t - tr.tPico > P.trazoMax) this.trazo = null;
@@ -153,10 +176,11 @@ export class DetectorShaker {
       const p = this.pistas[i];
       const dtp = Math.max(1e-3, t - p.visto);   // si se perdió un cuadro, el tiempo real desde que la vi
       p.actualizar(medidas[j], t, dtp, P);
-      const tr = p.trazar(t, dtp, Vmin, P);
-      if (!tr || tr.pico < Vmin) continue;
       // cuánto pasó el umbral (rápido o brusco, lo que más): ≥ 1 suena, y la fuerza crece con eso
-      const exceso = Math.max(tr.pico / U, tr.pico / Math.max(tr.dur, P.durMin) / B);
+      const excesoDe = (pico, dur) => Math.max(pico / U, pico / Math.max(dur, P.durMin) / B);
+      const tr = p.trazar(t, dtp, Vmin, P, (pico, dur) => excesoDe(pico, dur) >= P.anticipaExceso && t - this._ultimoGolpe >= P.separacion);
+      if (!tr || tr.pico < Vmin) continue;
+      const exceso = excesoDe(tr.pico, tr.dur);
       if (exceso >= 1 && t - this._ultimoGolpe >= P.separacion) {
         this._ultimoGolpe = t;
         const fuerza = Math.min(1, Math.max(0.25, 0.25 + 0.75 * (exceso - 1) / 3));

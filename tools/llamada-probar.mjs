@@ -231,7 +231,7 @@ async function probarRtc() {
 
 // ── (4) Integración: la SALIDA DE VERDAD (index.html: main.js + Show) con la llamada ─────────────
 // Show crea la Llamada y le da la configuración antes de tener el enlace; la llamada tiene que llegar
-// igual enseguida (también al recargar la salida), abrirse en 4b, y la mano del video sonar como shaker.
+// igual enseguida (también al recargar la salida), abrirse en la escena 4 (después del ring), y la mano del video sonar como shaker.
 
 async function probarSalida(video) {
   console.log('\n== Integración con la salida de verdad (index.html) ==');
@@ -258,12 +258,12 @@ async function probarSalida(video) {
   const cuando = await salida.ev('(() => { const n = performance.getEntriesByType("navigation")[0]; return { dom: Math.round(n?.domContentLoadedEventEnd ?? 0), ahora: Math.round(performance.now()) }; })()');
   console.log(`  (página lista a los ${cuando.dom} ms del documento nuevo)`);
 
-  // 4b con la llamada por WebRTC.
-  control.enviar({ t: 'escena', id: '4b' });
-  await salida.esperar('itba.show.abre.v > 0.97 && !!itba.render.rectLlamada', 12000);
+  // Escena 4 (la llamada) por WebRTC: suena el ring (llamada.ringSeg) y se abre.
+  control.enviar({ t: 'escena', id: '4' });
+  await salida.esperar('itba.show.abre.v > 0.97 && !!itba.render.rectLlamada', 20000);
   await sleep(500);
   await salida.captura(join(SALIDA, 'salida-4b-rtc.png'));
-  const e1 = await control.esperar(m => m.t === 'estado' && m.escena === '4b' && m.llamada?.conectada && m.llamada?.abierta, 5000);
+  const e1 = await control.esperar(m => m.t === 'estado' && m.escena === '4' && m.llamada?.conectada && m.llamada?.abierta, 5000);
   chequear(e1.llamada.fuente === 'rtc' && e1.llamada.ancho === 1280, `estado.llamada (lo que ve la botonera): ${JSON.stringify(e1.llamada)}`);
 
   // Fuente 'archivo' con la mano sacudiéndose: la mano suena (golpes alineados con la verdad del video).
@@ -273,7 +273,7 @@ async function probarSalida(video) {
     window.__golpes = []; window.__det = [];
     const orig = itba.show.golpeMano.bind(itba.show);
     itba.show.golpeMano = g => { __golpes.push({ tv: g.tVideo, f: g.fuerza, vale: itba.show._shakerVale() }); return orig(g); };
-    itba.manos.alDeteccion = d => { __det.push({ tv: d.tVideo, ms: d.ms }); };
+    itba.manos.alDeteccion = d => { __det.push({ tv: d.tVideo, ms: d.ms, medidas: d.medidas }); };
     // cuadros sin video (p. ej. en la vuelta del bucle) y cuadros en los que Show empezó a cerrar la ventana
     window.__sinVideo = 0; window.__cierra = 0;
     (function mirar() { requestAnimationFrame(mirar); if (!itba.llamada.video) __sinVideo++; if (itba.show.abre.hacia < 1) __cierra++; })();
@@ -296,6 +296,19 @@ async function probarSalida(video) {
     await sleep(40);
   }
   const datos = await salida.ev('({ golpes: __golpes, det: __det, sinVideo: __sinVideo, cierra: __cierra })');
+  // Las detecciones de la salida real (con YOLO y el render corriendo) en el formato de
+  // tools/llamada-afinar.mjs: para afinar el shaker con el ritmo de detección de verdad.
+  {
+    let pasada = 1, antes = -1;
+    const detecciones = [];
+    for (const d of datos.det) {
+      if (!Number.isFinite(d.tv)) continue;
+      if (d.tv < antes - 1) pasada++;
+      antes = d.tv;
+      if (pasada <= 2) detecciones.push({ pasada, t: d.tv, medidas: d.medidas ?? [] });
+    }
+    guardar(`salida-${video.split('/').pop().replace(/\.mp4$/, '')}-mano-crudo.json`, { detecciones });
+  }
   chequear(datos.sinVideo === 0 && datos.cierra === 0, `salida real: el archivo en bucle nunca deja a Show sin video (${datos.sinVideo} cuadros sin video, ${datos.cierra} cerrando la ventana, en 2 vueltas)`);
   const estado = control.ultimo('estado');
   const eventosShaker = control.recibidos.slice(ev0).filter(m => m.t === 'evento' && m.tipo === 'shaker').length;
@@ -318,8 +331,10 @@ async function probarSalida(video) {
   const msMedia = ms.reduce((a, b) => a + b, 0) / Math.max(1, ms.length);
   console.log(`  manos en la salida real: ${hz.toFixed(1)} detecciones/s · ${msMedia.toFixed(1)} ms (p50 ${ms[ms.length >> 1]?.toFixed(1)}, p95 ${ms[Math.floor(ms.length * 0.95)]?.toFixed(1)}) · render ${estado?.render?.fps} fps · YOLO ${estado?.camara?.fps} inf/s (${estado?.camara?.ms} ms)`);
   chequear(gSac >= 0.8 * esperados && gSac <= 1.2 * esperados, `salida real: golpes de shaker en las sacudidas ${gSac} vs ${esperados} cambios reales`);
-  chequear(gQuietos === 0, `salida real: golpes con la mano quieta/lenta = ${gQuietos}`);
-  chequear(datos.golpes.every(g => g.vale) && eventosShaker > 0, `salida real: Show los acepta (4b abierta) y avisa a la botonera (${eventosShaker} eventos 'shaker')`);
+  const quietos = datos.golpes.filter(g => !enSacudida(g.tv) && enQuieta(g.tv))
+    .map(g => `${g.tv.toFixed(2)} s (${verdad.tramos.find(tr => g.tv >= tr.desde && g.tv < tr.hasta)?.nombre}, fuerza ${g.f.toFixed(2)})`);
+  chequear(gQuietos === 0, `salida real: golpes con la mano quieta/lenta = ${gQuietos}${quietos.length ? ` → ${quietos.join(' · ')}` : ''}`);
+  chequear(datos.golpes.every(g => g.vale) && eventosShaker > 0, `salida real: Show los acepta (llamada abierta) y avisa a la botonera (${eventosShaker} eventos 'shaker')`);
   chequear(estado?.manos?.modelo === 'ok' && !estado?.manos?.error, `estado.manos: ${JSON.stringify(estado?.manos)}`);
   guardar(`salida-${video.split('/').pop().replace('.mp4', '')}.json`, { porTramo, tConexion, tRecarga, hz, ms: { media: msMedia, p50: ms[ms.length >> 1], p95: ms[Math.floor(ms.length * 0.95)], n: ms.length }, esperados, gSac, gQuietos, eventosShaker, estado });
 

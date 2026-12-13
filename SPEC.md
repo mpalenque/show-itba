@@ -535,8 +535,12 @@ manos.manos                       // [{ x, y, tam, velocidad }]
 manos.sonajero                    // 0..1 nivel continuo, para audio.sonajero()
 manos.estado                      // { modelo: 'cargando'|'ok'|'error', error, ms, modo, n }
 ```
-- Modo **'mano'**: golpe = cambio de sentido del movimiento de la mano (velocidad en tamaños de mano
-  por segundo) con pico sobre un umbral ∝ 1/sensibilidad, ≥ 70 ms entre golpes.
+- Modo **'mano'** (`manos-shaker.js`): un golpe por trazo rápido o brusco (velocidad en tamaños de
+  mano por segundo, umbral ∝ 1/sensibilidad, ≥ 70 ms entre golpes). Un trazo claramente fuerte (2 ×
+  el umbral: `anticipaExceso`) suena cuando la mano FRENA (velocidad < 0.2 × su pico: `anticipa`); los
+  demás al cambiar de sentido; un trazo suena una sola vez. Posición filtrada con One Euro (minCorte
+  1.5 Hz, beta 8). Con las detecciones grabadas (también de la salida real con YOLO, ~23/s): de
+  50–100 ms de atraso a ~20–40 ms, 94–100 % de los cambios, 0 golpes al gesticular/saludar/quieta (`node tools/llamada-afinar.mjs capturas/llamada/<video>-mano-crudo.json [cada=2]`).
 - Modo **'movimiento'** (respaldo sin modelo): diferencia de cuadros a ~160×90; golpe en los picos.
 - Show sólo procesa manos cuando sirven: escena 4, 0 (para probar), ring o llamada abierta.
 
