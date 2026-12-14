@@ -73,7 +73,12 @@ export function crearSala({ puerto = 5190, log = console.log, cerrarOtros = fals
   // se cierra, la siguiente toma su lugar).
   let ultimoPrincipal = null;
   const salidasEnOrden = () => clientes('salida').sort((x, y) => x.orden - y.orden);
-  const principal = () => { const s = salidasEnOrden(); return s.find(c => !c.monitor) ?? s[0] ?? null; };
+  // Entre las que no son ?monitor, Chrome antes que Safari: Chrome tiene MIDI y WebGPU (YOLO rápido) y
+  // la cámara no se le corta; una Safari abierta para el proyector queda de monitor (mudo, sin barra).
+  const principal = () => {
+    const s = salidasEnOrden();
+    return s.find(c => !c.monitor && c.chrome) ?? s.find(c => !c.monitor) ?? s.find(c => c.chrome) ?? s[0] ?? null;
+  };
   const duenoMidi = () => { const P = principal(); return P?.midi ? P : (salidasEnOrden().find(c => c.midi) ?? P); };
   const publicarRoles = () => {
     const s = salidasEnOrden(), P = principal(), M = duenoMidi();
@@ -172,6 +177,7 @@ export function crearSala({ puerto = 5190, log = console.log, cerrarOtros = fals
     c.orden = siguienteId;
     c.id = `${c.rol === 'salida' ? 's' : c.rol === 'ipad' ? 'i' : 'c'}${siguienteId++}`;
     c.monitor = c.rol === 'salida' && url.searchParams.get('monitor') === '1';
+    c.chrome = /Chrome\//.test(String(req.headers['user-agent'] ?? ''));
     c.midi = false;                // si esta salida puede leer el controlador MIDI (lo dice con 'capacidad')
     c.midiEstado = null;
     c.vivo = true;
