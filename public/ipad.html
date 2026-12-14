@@ -22,6 +22,11 @@
   dibujo. Al SOLTAR (botón, Enter, o solo a los 2,5 s de dejar de dibujar) la salida lo convierte
   en organismo. Si se corta la red, el dibujo queda acá y se reenvía entero al reconectar.
 
+  SIN SERVIDOR (GitHub Pages, o ?sinservidor): no hay sala en la Mac; la sala corre en el navegador
+  (src/comun/SalaLocal.js) y las páginas del sitio se hablan por un BroadcastChannel. SocketCanal (abajo)
+  hace de socket del iPad ahí: anda con la salida abierta en el MISMO navegador (p. ej. el dibujo de la
+  botonera simple), no desde otro aparato.
+
   ipad.html?embebido: la misma herramienta adentro de la botonera SIMPLE (src/control/simple.js, en un
   iframe abajo de todo): botones y márgenes más chicos; en angosto, los bichos de prueba sin texto.
 -->
@@ -162,13 +167,58 @@
 
   // ── Conexión (mismo patrón que la luz.html del show) ──────────────────────────────────────
   const URL_WS = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?rol=ipad`;
+  const SIN_SERVIDOR = new URLSearchParams(location.search).has('sinservidor') || /\.github\.io$/.test(location.hostname);
+  const TIPOS = new Set(['trazo', 'deshacer', 'borrar', 'soltar', 'dibujo', 'demo']);
+  // Sin servidor: un "socket" sobre el BroadcastChannel de la sala local (mismo nombre de canal).
+  class SocketCanal {
+    constructor() {
+      this.readyState = 0;
+      this.salidaVista = 0;
+      this.vivaAntes = false;
+      this.canal = new BroadcastChannel(`itba-sala:${new URL('./', document.baseURI).pathname}`);
+      this.canal.onmessage = e => this._del(e.data);
+      setTimeout(() => {
+        this.readyState = 1;
+        this.onopen?.();
+        this.latido = setInterval(() => this._tic(), 1000);
+        this._tic();
+      }, 0);
+    }
+    _viva() { return Date.now() - this.salidaVista < 3500; }
+    _del(d) {
+      if (this.readyState !== 1 || !d || typeof d !== 'object') return;
+      if (d.k === 'estoy' && d.rol === 'salida') { this.salidaVista = Date.now(); if (!this.vivaAntes) this._tic(); return; }
+      if (d.k === 'msg' && d.para === 'ipad' && d.m && typeof d.m.t === 'string') this._recibir(d.m);
+    }
+    _tic() {
+      this._recibir({ t: 'pong' });
+      const v = this._viva();
+      if (v !== this.vivaAntes) { this.vivaAntes = v; this._recibir({ t: 'salida', viva: v }); }
+      if (v) this._post({ t: 'ipads', n: 1 });
+    }
+    send(texto) {
+      let m; try { m = JSON.parse(texto); } catch { return; }
+      if (m.t === 'hola') this._post({ t: 'ipad', m: { t: 'hola', de: sesion } });
+      else if (TIPOS.has(m.t)) this._post({ t: 'ipad', m: { ...m, de: sesion } });
+    }
+    _post(m) { try { this.canal.postMessage({ k: 'msg', para: 'salida', m }); } catch {} }
+    _recibir(m) { const t = JSON.stringify(m); queueMicrotask(() => this.onmessage?.({ data: t })); }
+    close() {
+      if (this.readyState >= 2) return;
+      this.readyState = 3;
+      clearInterval(this.latido);
+      this._post({ t: 'ipad', m: { t: 'ipad-fuera', de: sesion } });
+      try { this.canal.close(); } catch {}
+    }
+  }
+  addEventListener('pagehide', () => { if (SIN_SERVIDOR) try { ws?.close(); } catch {} });
   let ws = null, conectado = false, espera = 500, reintento = null, ultimoMensaje = 0;
   const enviar = m => { if (ws?.readyState === 1) { ws.send(JSON.stringify(m)); return true; } return false; };
 
   function conectar() {
     clearTimeout(reintento); reintento = null;
     if (ws && ws.readyState < 2) return;
-    let s; try { s = new WebSocket(URL_WS); } catch { programar(); return; }
+    let s; try { s = SIN_SERVIDOR ? new SocketCanal() : new WebSocket(URL_WS); } catch { programar(); return; }
     ws = s; ultimoMensaje = performance.now();
     s.onopen = () => {
       if (ws !== s) return;
@@ -189,6 +239,7 @@
         salidaViva = !!m.viva;
         if (salidaViva && !antes) { enviar({ t: 'hola', sesion }); enviar({ t: 'dibujo', trazos }); }
       }
+      else if (m.t === 'aviso' && m.de && m.de !== sesion) { /* sin servidor les llega a todos: no es para este iPad */ }
       else if (m.t === 'aviso') {
         // La pantalla ya soltó estos trazos mientras el iPad no estaba: se borran acá.
         if (Array.isArray(m.borrar) && m.borrar.length) {

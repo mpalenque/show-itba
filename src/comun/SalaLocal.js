@@ -10,6 +10,8 @@ import { ALCANCE } from './modo.js';
 // BroadcastChannel; la configuración y la foto para retomar la escena quedan en localStorage.
 //
 //   botonera → salidas   : escena, accion, rtc
+//   iPad que dibuja ↔ salida: { t:'ipad', m } → salida; lo que la salida manda como { t:'peces', m }
+//                          (pantalla, estado, aviso) → a los iPads (public/ipad.html, SocketCanal)
 //   salida → botoneras   : estado, vision, miniatura, miniatura-llamada, evento, dispositivos, rtc
 //   a todos              : config (la botonera la mezcla, la guarda y la reparte)
 //   a cada página        : hola, config, controles {n} / salida {viva}, restaurar, archivos, red
@@ -171,6 +173,7 @@ export class SocketLocal {
     }
 
     // Desde la salida.
+    if (m.t === 'peces') { if (esObjeto(m.m)) this._postear({ k: 'msg', para: 'ipad', m: m.m }); return; }
     if (!DESDE_SALIDA.has(m.t)) return;
     if (m.t === 'estado' && esObjeto(m.persistente)) {
       // Al instante si cambió la escena, el fondo, la mezcla, la llamada, el apagón o el modo/lado de

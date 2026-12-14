@@ -186,7 +186,9 @@ instante; el mismo botón está abajo de la botonera simple como LIMPIAR EL MAR)
 **Resplandor**: el brillo difuso de los bichos de luz, como en la muestra. Lo dejé como en la
 muestra (100 %); si lo querés sin brillo, como el resto del show, bajalo a 0.
 
-En GitHub Pages (sin servidor) el iPad no se puede conectar: ahí sólo andan los bichos de prueba.
+En GitHub Pages (sin servidor) un iPad aparte no se puede conectar, pero sí se dibuja desde la
+**botonera simple** abierta en el mismo Chrome que la salida (el dibujo de abajo de todo, con sus
+botones de bichos de prueba).
 
 ### La música de los peces
 

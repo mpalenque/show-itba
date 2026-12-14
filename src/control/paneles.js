@@ -1080,7 +1080,7 @@ export function panelDibujo(ctx) {
     cuerpo: [
       sub('El iPad entra a'),
       SIN_SERVIDOR
-        ? nota('El iPad necesita el servidor en la Mac (ABRIR ITBA.command): en modo sin servidor sólo andan los bichos de prueba de abajo.', 'alerta')
+        ? nota('Sin servidor (GitHub Pages) se dibuja desde la botonera SIMPLE de este mismo Chrome (abajo de todo). Un iPad aparte necesita el servidor en la Mac (ABRIR ITBA.command).', 'alerta')
         : urls,
       info,
       sub('Bichos de prueba (sin iPad)'),

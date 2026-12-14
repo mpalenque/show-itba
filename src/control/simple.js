@@ -3,8 +3,9 @@
 // escenario en chico y la llamada; y abajo de todo, la herramienta de DIBUJAR de la escena 6 (la
 // misma página del iPad, ipad.html?embebido, en un iframe), así un solo iPad hace las dos cosas.
 // En la escena 6 el fader, la cámara y la llamada se esconden y el dibujo ocupa la pantalla. El
-// iframe existe sólo con la vista simple abierta (no suma un iPad fantasma desde la completa) y no
-// está en el modo sin servidor (GitHub Pages: el iPad no tiene con quién conectarse).
+// iframe existe sólo con la vista simple abierta (no suma un iPad fantasma desde la completa). Sin
+// servidor (GitHub Pages) también anda, con la salida abierta en el mismo navegador: el dibujo le habla
+// por el canal de la sala local (ipad.html?sinservidor).
 //
 // El resto de la botonera sigue armada y andando por debajo: los atajos de teclado (escenas, B N M,
 // R A C, ESPACIO), la captura de la llamada, el MIDI y los avisos grandes. Sólo no se ve.
@@ -68,13 +69,13 @@ export function vistaSimple(ctx, { camara, cabecera = null }) {
   const chipBichos = h('span', { class: 'chip apagado' });
   const pie = h('div', { class: 'simple-dibujo-pie' }, chipBichos, bLimpiar,
     h('span', { class: 'nota-pie' }, 'borra todos los bichos y lo que esté a medio dibujar'));
-  const dibujo = SIN_SERVIDOR ? null : h('div', { class: 'simple-dibujo' },
+  const dibujo = h('div', { class: 'simple-dibujo' },
     h('div', { class: 'simple-dibujo-cab' }, h('b', {}, 'DIBUJO'), h('span', {}, 'lo que se dibuja acá aparece en la escena 6')));
   let marco = null;
   function ponerDibujo(si) {
     if (!dibujo) return;
     if (si && !marco) {
-      marco = h('iframe', { class: 'marco-dibujo', src: 'ipad.html?embebido', title: 'Dibujar (escena 6)' });
+      marco = h('iframe', { class: 'marco-dibujo', src: `ipad.html?embebido${SIN_SERVIDOR ? '&sinservidor' : ''}`, title: 'Dibujar (escena 6)' });
       dibujo.append(marco, pie);
     } else if (!si && marco) { marco.remove(); marco = null; }
   }

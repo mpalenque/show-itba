@@ -99,6 +99,9 @@ export class Peces {
       if (!m || typeof m !== 'object') return;
       if (m.t === 'demo') this.demo.lanzar(m.especie, { para: m.de });
       else this.mundo.mensaje(m);
+      // Un iPad que llega (o vuelve): el aspecto de esta pantalla y cuántos bichos hay. (Con servidor la
+      // sala ya se los guarda; sin servidor nadie más se los da.)
+      if (m.t === 'hola') { this.pantalla(); this._ultimoN = -1; }
     } catch (e) { console.warn('[peces] mensaje', m?.t, e); }
   }
 
